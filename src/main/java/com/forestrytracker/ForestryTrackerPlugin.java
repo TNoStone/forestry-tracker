@@ -7,13 +7,14 @@ import java.awt.image.BufferedImage;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.util.concurrent.ScheduledExecutorService;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.function.Supplier;
 import javax.inject.Inject;
 import javax.swing.SwingUtilities;
@@ -60,13 +61,11 @@ public class ForestryTrackerPlugin extends Plugin
 	/** Key used by 1.0.0 before per-event lifetime stats existed; migrated on load. */
 	private static final String LEGACY_LIFETIME_BARK_KEY = "lifetimeBark";
 
-	@Inject
 	private Client client;
 
 	@Inject
 	private ConfigManager configManager;
 
-	@Inject
 	private ForestryTrackerConfig config;
 
 	@Inject
@@ -78,7 +77,6 @@ public class ForestryTrackerPlugin extends Plugin
 	@Inject
 	private ClientToolbar clientToolbar;
 
-	@Inject
 	private Gson gson;
 
 	@Inject
@@ -109,8 +107,12 @@ public class ForestryTrackerPlugin extends Plugin
 	private boolean flushWanted;
 	private Instant lastFlush = Instant.EPOCH;
 
-	@Inject
+	private ForestryProfileStore profileStore;
 	private ScheduledExecutorService executor;
+
+	/** Owns the in-memory stats, even if RuneLite has already selected another profile. */
+	private String loadedProfile;
+	private boolean tracking;
 
 	/** Live NPCs / GameObjects per event; an event is over when its set stays empty for a tick. */
 	private final Map<ForestryEvent, Set<Object>> liveEntities = new EnumMap<>(ForestryEvent.class);
@@ -119,11 +121,6 @@ public class ForestryTrackerPlugin extends Plugin
 	@Override
 	protected void startUp()
 	{
-		for (ForestryEvent event : ForestryEvent.values())
-		{
-			liveEntities.put(event, Collections.newSetFromMap(new IdentityHashMap<>()));
-		}
-
 		overlayManager.add(overlay);
 
 		panel = new ForestryTrackerPanel(this);
@@ -139,16 +136,13 @@ public class ForestryTrackerPlugin extends Plugin
 		panelTimer = new Timer(PANEL_REFRESH_MS, e -> panel.refresh());
 		panelTimer.start();
 
-		if (client.getGameState() == GameState.LOGGED_IN)
-		{
-			loadPersisted();
-		}
+		startTracking();
 	}
 
 	@Override
 	protected void shutDown()
 	{
-		savePersisted();
+		stopTracking();
 
 		overlayManager.remove(overlay);
 		if (panelTimer != null)
@@ -159,12 +153,42 @@ public class ForestryTrackerPlugin extends Plugin
 		clientToolbar.removeNavigation(navButton);
 		navButton = null;
 		panel = null;
+	}
 
-		session = null;
-		lifetime = new LifetimeStats();
-		clearLiveEntities();
-		lastWcXp = -1;
-		dirty = false;
+	synchronized void startTracking()
+	{
+		for (ForestryEvent event : ForestryEvent.values())
+		{
+			liveEntities.put(event, Collections.newSetFromMap(new IdentityHashMap<>()));
+		}
+		tracking = true;
+		if (client.getGameState() == GameState.LOGGED_IN)
+		{
+			switchProfile(profileStore.activeProfile());
+		}
+	}
+
+	synchronized void stopTracking()
+	{
+		tracking = false;
+		switchProfile(null);
+	}
+
+	@Inject
+	void configureTracking(Client client, ForestryProfileStore profileStore, ForestryTrackerConfig config, Gson gson,
+		ScheduledExecutorService executor)
+	{
+		this.client = client;
+		this.profileStore = profileStore;
+		this.config = config;
+		this.gson = gson;
+		this.executor = executor;
+	}
+
+	@Provides
+	ForestryProfileStore provideProfileStore(ConfigManager configManager)
+	{
+		return new ForestryProfileStore.RuneLite(configManager);
 	}
 
 	@Provides
@@ -178,17 +202,27 @@ public class ForestryTrackerPlugin extends Plugin
 		return lifetime.getBark();
 	}
 
-	public void resetSession()
+	public synchronized void resetSession()
 	{
+		if (!hasLoadedProfile())
+		{
+			return;
+		}
 		session = null;
 		clearLiveEntities();
+		markDirty();
 		savePersisted();
 		refreshPanel();
 	}
 
-	public void resetLifetime()
+	public synchronized void resetLifetime()
 	{
+		if (!hasLoadedProfile())
+		{
+			return;
+		}
 		lifetime = new LifetimeStats();
+		markDirty();
 		savePersisted();
 		refreshPanel();
 	}
@@ -208,17 +242,27 @@ public class ForestryTrackerPlugin extends Plugin
 	}
 
 	@Subscribe
-	public void onRuneScapeProfileChanged(RuneScapeProfileChanged event)
+	public synchronized void onRuneScapeProfileChanged(RuneScapeProfileChanged event)
 	{
-		// Fired once the logged-in character is known; this is when per-character config becomes readable.
-		loadPersisted();
+		if (tracking)
+		{
+			switchProfile(profileStore.activeProfile());
+		}
 	}
 
 	@Subscribe
-	public void onGameStateChanged(GameStateChanged event)
+	public synchronized void onGameStateChanged(GameStateChanged event)
 	{
+		if (!tracking)
+		{
+			return;
+		}
 		switch (event.getGameState())
 		{
+			case LOGGED_IN:
+				// A scene load can finish without RuneLite changing the profile key.
+				switchProfile(profileStore.activeProfile());
+				break;
 			case LOGIN_SCREEN:
 			case HOPPING:
 				savePersisted();
@@ -244,9 +288,10 @@ public class ForestryTrackerPlugin extends Plugin
 	}
 
 	@Subscribe
-	public void onChatMessage(ChatMessage event)
+	public synchronized void onChatMessage(ChatMessage event)
 	{
-		if (handleChatMessage(event.getType(), event.getMessage(), this::activeSession, liveEntities, lifetime, today(), chatState))
+		if (readyToTrack() && handleChatMessage(event.getType(), event.getMessage(), this::activeSession,
+			liveEntities, lifetime, today(), chatState))
 		{
 			markDirty();
 			refreshPanel();
@@ -358,9 +403,9 @@ public class ForestryTrackerPlugin extends Plugin
 	}
 
 	@Subscribe
-	public void onStatChanged(StatChanged event)
+	public synchronized void onStatChanged(StatChanged event)
 	{
-		if (event.getSkill() != Skill.WOODCUTTING)
+		if (event.getSkill() != Skill.WOODCUTTING || !readyToTrack())
 		{
 			return;
 		}
@@ -425,8 +470,12 @@ public class ForestryTrackerPlugin extends Plugin
 	}
 
 	@Subscribe
-	public void onGameTick(GameTick tick)
+	public synchronized void onGameTick(GameTick tick)
 	{
+		if (!readyToTrack())
+		{
+			return;
+		}
 		// Events whose entities all despawned last tick and did not come back are over.
 		if (!pendingEnd.isEmpty())
 		{
@@ -457,11 +506,7 @@ public class ForestryTrackerPlugin extends Plugin
 
 		// Coalesce persistence: at most one profile-config write per tick, regardless of how many
 		// of the handlers above fired this tick.
-		if (dirty)
-		{
-			savePersisted();
-			flushWanted = true;
-		}
+		savePersisted();
 
 		// RuneLite only writes profile config to disk on a clean shutdown and on a ~5 minute timer, so
 		// a crash or force-close would lose everything since then. Ask for a flush (off the client
@@ -470,12 +515,16 @@ public class ForestryTrackerPlugin extends Plugin
 		{
 			flushWanted = false;
 			lastFlush = Instant.now();
-			executor.execute(configManager::sendConfig);
+			executor.execute(profileStore::flush);
 		}
 	}
 
-	private void entitySpawned(ForestryEvent event, Object entity)
+	private synchronized void entitySpawned(ForestryEvent event, Object entity)
 	{
+		if (!readyToTrack())
+		{
+			return;
+		}
 		Set<Object> set = liveEntities.get(event);
 		boolean wasEmpty = set.isEmpty();
 		set.add(entity);
@@ -535,8 +584,12 @@ public class ForestryTrackerPlugin extends Plugin
 		return true;
 	}
 
-	private void entityDespawned(ForestryEvent event, Object entity)
+	private synchronized void entityDespawned(ForestryEvent event, Object entity)
 	{
+		if (!hasLoadedProfile())
+		{
+			return;
+		}
 		Set<Object> set = liveEntities.get(event);
 		if (set.remove(entity) && set.isEmpty())
 		{
@@ -581,20 +634,48 @@ public class ForestryTrackerPlugin extends Plugin
 
 	// --- persistence -------------------------------------------------------------------------------------------
 
-	private boolean hasProfile()
+	private boolean hasLoadedProfile()
 	{
-		return configManager.getRSProfileKey() != null;
+		return tracking && loadedProfile != null && loadedProfile.equals(profileStore.activeProfile());
 	}
 
-	private void loadPersisted()
+	private boolean readyToTrack()
 	{
-		if (!hasProfile())
+		if (tracking && !hasLoadedProfile() && client.getGameState() == GameState.LOGGED_IN)
+		{
+			// Login can finish between startUp and RuneLite registering this plugin's subscribers.
+			switchProfile(profileStore.activeProfile());
+		}
+		return hasLoadedProfile();
+	}
+
+	private void switchProfile(String profile)
+	{
+		if (Objects.equals(loadedProfile, profile))
 		{
 			return;
 		}
 
+		savePersisted();
+		loadedProfile = null;
+		session = null;
+		lifetime = new LifetimeStats();
+		clearLiveEntities();
+		lastWcXp = -1;
+		chatState.reset();
+
+		if (profile != null)
+		{
+			loadPersisted(profile);
+			loadedProfile = profile;
+		}
+		refreshPanel();
+	}
+
+	private void loadPersisted(String profile)
+	{
 		LifetimeStats loaded = null;
-		String lifetimeJson = configManager.getRSProfileConfiguration(ForestryTrackerConfig.GROUP, LIFETIME_KEY);
+		String lifetimeJson = profileStore.read(profile, LIFETIME_KEY);
 		if (lifetimeJson != null)
 		{
 			try
@@ -610,17 +691,18 @@ public class ForestryTrackerPlugin extends Plugin
 		{
 			loaded = new LifetimeStats();
 			// Migrate the 1.0.0 bark-only total.
-			Integer legacy = configManager.getRSProfileConfiguration(ForestryTrackerConfig.GROUP, LEGACY_LIFETIME_BARK_KEY, Integer.class);
+			Integer legacy = profileStore.readInt(profile, LEGACY_LIFETIME_BARK_KEY);
 			if (legacy != null && legacy > 0)
 			{
 				loaded.addBark(legacy, null, null);
-				configManager.unsetRSProfileConfiguration(ForestryTrackerConfig.GROUP, LEGACY_LIFETIME_BARK_KEY);
+				profileStore.remove(profile, LEGACY_LIFETIME_BARK_KEY);
+				markDirty();
 			}
 		}
 		lifetime = loaded.normalize();
 
 		ForestrySession restored = null;
-		String sessionJson = configManager.getRSProfileConfiguration(ForestryTrackerConfig.GROUP, SESSION_KEY);
+		String sessionJson = profileStore.read(profile, SESSION_KEY);
 		if (sessionJson != null)
 		{
 			try
@@ -648,29 +730,29 @@ public class ForestryTrackerPlugin extends Plugin
 			}
 		}
 		session = restored;
-		clearLiveEntities();
 
 		log.debug("Loaded forestry stats: lifetime bark {}, session {}", lifetime.getBark(),
 			session == null ? "none" : session.getTotalBark() + " bark");
-		refreshPanel();
 	}
 
 	private void savePersisted()
 	{
-		if (!hasProfile())
+		if (loadedProfile == null || !dirty)
 		{
 			return;
 		}
-		configManager.setRSProfileConfiguration(ForestryTrackerConfig.GROUP, LIFETIME_KEY, gson.toJson(lifetime));
+		// RuneLite may already have switched profiles. Always write to the snapshot's owner.
+		profileStore.write(loadedProfile, LIFETIME_KEY, gson.toJson(lifetime));
 		if (session == null)
 		{
-			configManager.unsetRSProfileConfiguration(ForestryTrackerConfig.GROUP, SESSION_KEY);
+			profileStore.remove(loadedProfile, SESSION_KEY);
 		}
 		else
 		{
-			configManager.setRSProfileConfiguration(ForestryTrackerConfig.GROUP, SESSION_KEY, gson.toJson(session.toState()));
+			profileStore.write(loadedProfile, SESSION_KEY, gson.toJson(session.toState()));
 		}
 		dirty = false;
+		flushWanted = true;
 	}
 
 	private void refreshPanel()
