@@ -104,13 +104,15 @@ class HBarChart extends JComponent
 				max = Math.max(max, v);
 			}
 			int barX = LABEL_W;
+			int valueWidth = VALUE_W;
 			if (titleHeight == 0)
 			{
 				int widestLabel = labels.stream().mapToInt(fm::stringWidth).max().orElse(0) + 6;
-				int available = getWidth() - VALUE_W - MIN_BAR_W - 4;
+				valueWidth = values.stream().map(BarChart::format).mapToInt(fm::stringWidth).max().orElse(0) + 6;
+				int available = getWidth() - valueWidth - MIN_BAR_W - 4;
 				barX = Math.max(8, Math.min(widestLabel, available));
 			}
-			int barW = Math.max(10, getWidth() - barX - VALUE_W - 4);
+			int barW = Math.max(10, getWidth() - barX - valueWidth - 4);
 
 			for (int i = 0; i < values.size(); i++)
 			{
@@ -127,7 +129,7 @@ class HBarChart extends JComponent
 
 				String value = BarChart.format(values.get(i));
 				g2.setColor(BarChart.TEXT);
-				g2.drawString(value, getWidth() - VALUE_W + (VALUE_W - fm.stringWidth(value)) - 2, textY);
+				g2.drawString(value, getWidth() - fm.stringWidth(value) - 2, textY);
 			}
 		}
 		finally

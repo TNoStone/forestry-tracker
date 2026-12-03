@@ -13,7 +13,7 @@ public class LogBreakdownTest
 	public void allFourRowsUseOneScaleWithoutADuplicateHeading()
 	{
 		Map<String, Integer> rows = ForestryTrackerPanel.logBreakdown(
-			Map.of("Magic logs", 21, "Logs", 1), source -> source == BonusLog.NATURE_OFFERINGS ? 4 : 1);
+			Map.of("Magic logs", 21, "Logs", 1), source -> source == BonusLog.NATURE_OFFERINGS ? 4 : 1, 0);
 		assertEquals(Map.of("Magic logs", 21, "Plain logs", 1, "Nature offerings bonus", 4,
 			"Kandarin headgear bonus", 1), rows);
 		assertEquals(27, rows.values().stream().mapToInt(Integer::intValue).sum());
@@ -41,6 +41,16 @@ public class LogBreakdownTest
 		assertTrue(magic > nature && nature > plain && plain > 0);
 		assertEquals(plain, headgear);
 		assertEquals(magic * 4.0 / 21, nature, 2);
+	}
+
+	@Test
+	public void olderUntypedBurnsAreExcludedAndMushroomsRemain()
+	{
+		Map<String, Integer> rows = ForestryTrackerPanel.logBreakdown(
+			Map.of("Magic logs", 21, "Logs", 1, "Mushrooms", 3),
+			source -> source == BonusLog.NATURE_OFFERINGS ? 4 : 1, 1);
+		assertEquals(Map.of("Regular logs", 21, "Mushrooms", 3,
+			"Nature offerings bonus", 4, "Kandarin headgear bonus", 1), rows);
 	}
 
 	private static int barLength(BufferedImage image, int y, Color color)

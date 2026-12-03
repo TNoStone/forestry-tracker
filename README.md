@@ -16,6 +16,18 @@ with session and lifetime views and charts.
 
 ## What it shows
 
+The Logs total counts logs received from tracked chops, including Nature offerings and Kandarin
+headgear bonuses. Sulliuscep mushrooms also count. Matched Infernal axe burns and felling axe
+chops without a log appear below the log bars when recorded. Chopping totals are the same whether
+a log goes to inventory or the Forestry basket. Banking, buying, and using logs leave the chopping
+total unchanged. Older snapshots may group regular logs and include earlier burns in the time
+charts when details of those burns were unavailable.
+
+At the Firemaking XP cap or on the chop that reaches it, the smoke fallback requires a fresh
+local smoke graphic, a recognized Infernal chop, and a charged Infernal axe. The Firemaking XP
+total reflects only the experience actually credited. The flat-XP case with animation `2876`
+and the event order on the axe's final charge remain unverified.
+
 **Overlay** (top-left by default, appears once you start chopping or an event is seen):
 
 - Current / last event name, and time since the last event started
@@ -58,6 +70,8 @@ unless "New session after timeout" is turned off.
   kit contents while the kit is closed.
 - **Logs** counts regular cut messages and bonus awards from Nature offerings and Kandarin
   headgear. The Logs chart shows regular wood types and known bonus sources on the same scale.
+  When a log award and matching Firemaking XP accompany an infernal-axe chop, a line below the
+  chart shows the burned-log count and axe Firemaking XP. Burned logs are included in the total.
   **XP** comes from Woodcutting stat changes and includes equipment bonuses. A felling axe with
   rations can award XP without yielding a log.
 

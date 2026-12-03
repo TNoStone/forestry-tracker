@@ -33,6 +33,9 @@ final class ChatParser
 	private static final Pattern LOG_CUT_PATTERN = Pattern.compile(
 		"You get (?:some|an) ([\\w ]*?(?:logs?|mushrooms))\\.?",
 		Pattern.CASE_INSENSITIVE);
+	private static final Pattern FELLING_NO_LOG_PATTERN = Pattern.compile(
+		"(?:You consume a Forester['’]s ration to fuel a mighty chop\\.\\s*)?"
+			+ "You strike a clean cut without gathering any material\\.?", Pattern.CASE_INSENSITIVE);
 
 	/**
 	 * Leprechaun's Luck: after standing in the rainbow, the next several log cuts each pay bark. This
@@ -147,6 +150,11 @@ final class ChatParser
 			return BonusLog.KANDARIN_HEADGEAR;
 		}
 		return null;
+	}
+
+	static boolean isFellingNoLogChop(String message)
+	{
+		return FELLING_NO_LOG_PATTERN.matcher(stripFormatting(message)).matches();
 	}
 
 	private static String capitalize(String s)

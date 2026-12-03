@@ -15,24 +15,35 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import javax.inject.Inject;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
+import net.runelite.api.ActorSpotAnim;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
+import net.runelite.api.EquipmentInventorySlot;
+import net.runelite.api.Experience;
 import net.runelite.api.GameState;
+import net.runelite.api.Item;
+import net.runelite.api.ItemContainer;
+import net.runelite.api.Player;
 import net.runelite.api.Skill;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.GameObjectDespawned;
 import net.runelite.api.events.GameObjectSpawned;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
+import net.runelite.api.events.GraphicChanged;
 import net.runelite.api.events.NpcDespawned;
 import net.runelite.api.events.NpcSpawned;
 import net.runelite.api.events.StatChanged;
+import net.runelite.api.gameval.InventoryID;
+import net.runelite.api.gameval.ItemID;
+import net.runelite.api.gameval.SpotanimID;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
@@ -95,6 +106,10 @@ public class ForestryTrackerPlugin extends Plugin
 
 	/** Woodcutting XP at the last {@link StatChanged}; -1 means "not yet known" (just logged in). */
 	private long lastWcXp = -1;
+	private long lastFmXp = -1;
+	private int lastSmokeStart = -1;
+	private final InfernalAxeBurn infernalBurn = new InfernalAxeBurn();
+	private LogAward lastOrdinaryLog;
 
 	/** Set on any change since the last {@link #savePersisted()}; flushed at most once per game tick. */
 	private boolean dirty;
@@ -208,6 +223,7 @@ public class ForestryTrackerPlugin extends Plugin
 		{
 			return;
 		}
+		finishInfernalBurn();
 		session = null;
 		clearLiveEntities();
 		markDirty();
@@ -221,6 +237,7 @@ public class ForestryTrackerPlugin extends Plugin
 		{
 			return;
 		}
+		finishInfernalBurn();
 		lifetime = new LifetimeStats();
 		markDirty();
 		savePersisted();
@@ -265,12 +282,15 @@ public class ForestryTrackerPlugin extends Plugin
 				break;
 			case LOGIN_SCREEN:
 			case HOPPING:
+				finishInfernalBurn();
 				savePersisted();
 				// The next StatChanged after login is only a baseline, not a gain.
 				lastWcXp = -1;
+				lastFmXp = -1;
 				chatState.reset();
 				// fallthrough
 			case LOADING:
+				finishInfernalBurn();
 				// Entities are re-spawned after a scene load; if the current event's entities don't come back
 				// within a tick it is over.
 				if (session != null && session.getCurrentEvent() != null)
@@ -291,7 +311,7 @@ public class ForestryTrackerPlugin extends Plugin
 	public synchronized void onChatMessage(ChatMessage event)
 	{
 		if (readyToTrack() && handleChatMessage(event.getType(), event.getMessage(), this::activeSession,
-			liveEntities, lifetime, today(), chatState))
+			liveEntities, lifetime, today(), chatState, this::observeOrdinaryLog))
 		{
 			markDirty();
 			refreshPanel();
@@ -309,7 +329,8 @@ public class ForestryTrackerPlugin extends Plugin
 	 * @return true if session or lifetime state changed and the caller should persist/refresh
 	 */
 	static boolean handleChatMessage(ChatMessageType type, String message, Supplier<ForestrySession> sessionSupplier,
-		Map<ForestryEvent, Set<Object>> liveEntities, LifetimeStats lifetime, String today, ChatState state)
+		Map<ForestryEvent, Set<Object>> liveEntities, LifetimeStats lifetime, String today, ChatState state,
+		Consumer<LogAward> onOrdinaryLog)
 	{
 		if (type != ChatMessageType.SPAM && type != ChatMessageType.GAMEMESSAGE && type != ChatMessageType.MESBOX)
 		{
@@ -376,6 +397,13 @@ public class ForestryTrackerPlugin extends Plugin
 			}
 		}
 
+		if (ChatParser.isFellingNoLogChop(message))
+		{
+			sessionSupplier.get().addFellingNoLogChop();
+			lifetime.addFellingNoLogChop();
+			return true;
+		}
+
 		String logType = ChatParser.parseLog(message);
 		BonusLog bonusLog = logType == null ? ChatParser.parseBonusLog(message) : null;
 		if (logType != null || bonusLog != null)
@@ -394,8 +422,9 @@ public class ForestryTrackerPlugin extends Plugin
 			}
 			if (bonusLog == null)
 			{
-				s.addLog(logType);
-				lifetime.addLog(logType, today);
+				TimeBucket bucket = s.addLogAward(logType);
+				DayStats day = lifetime.addLog(logType, today);
+				onOrdinaryLog.accept(new LogAward(s, lifetime, logType, bucket, day));
 				log.debug("Log cut: {}", logType);
 			}
 			else
@@ -413,12 +442,22 @@ public class ForestryTrackerPlugin extends Plugin
 	@Subscribe
 	public synchronized void onStatChanged(StatChanged event)
 	{
-		if (event.getSkill() != Skill.WOODCUTTING || !readyToTrack())
+		Skill skill = event.getSkill();
+		if ((skill != Skill.WOODCUTTING && skill != Skill.FIREMAKING) || !readyToTrack())
 		{
 			return;
 		}
 
 		long xp = event.getXp();
+		if (skill == Skill.FIREMAKING)
+		{
+			if (lastFmXp >= 0 && xp > lastFmXp)
+			{
+				infernalBurn.observeXp(client.getTickCount(), xp - lastFmXp);
+			}
+			lastFmXp = xp;
+			return;
+		}
 		if (lastWcXp < 0)
 		{
 			// First reading after login (or plugin start): establish the baseline only.
@@ -432,6 +471,94 @@ public class ForestryTrackerPlugin extends Plugin
 		{
 			activeSession().addXp(delta);
 			lifetime.addXp(delta, today());
+			markDirty();
+			refreshPanel();
+		}
+	}
+
+	static final class LogAward
+	{
+		private final ForestrySession session;
+		private final LifetimeStats lifetime;
+		private final String type;
+		private final TimeBucket bucket;
+		private final DayStats day;
+
+		private LogAward(ForestrySession session, LifetimeStats lifetime, String type, TimeBucket bucket, DayStats day)
+		{
+			this.session = session;
+			this.lifetime = lifetime;
+			this.type = type;
+			this.bucket = bucket;
+			this.day = day;
+		}
+	}
+
+	private void observeOrdinaryLog(LogAward award)
+	{
+		Player player = client.getLocalPlayer();
+		lastOrdinaryLog = award;
+		infernalBurn.observeLog(client.getTickCount(), player == null ? -1 : player.getAnimation(), award.type);
+	}
+
+	@Subscribe
+	public synchronized void onGraphicChanged(GraphicChanged event)
+	{
+		Player player = client.getLocalPlayer();
+		if (player == null || event.getActor() != player || !readyToTrack())
+		{
+			return;
+		}
+		int previousSmokeStart = lastSmokeStart;
+		for (ActorSpotAnim graphic : player.getSpotAnims())
+		{
+			if (graphic.getId() == SpotanimID.SMOKEPUFF)
+			{
+				lastSmokeStart = Math.max(lastSmokeStart, graphic.getStartCycle());
+			}
+		}
+		if (lastSmokeStart > previousSmokeStart && hasChargedInfernalAxe())
+		{
+			infernalBurn.observeSmoke(client.getTickCount());
+		}
+	}
+
+	private boolean hasChargedInfernalAxe()
+	{
+		ItemContainer equipment = client.getItemContainer(InventoryID.WORN);
+		if (equipment != null && isChargedInfernalAxe(equipment.getItem(EquipmentInventorySlot.WEAPON.getSlotIdx())))
+		{
+			return true;
+		}
+		ItemContainer inventory = client.getItemContainer(InventoryID.INV);
+		if (inventory != null)
+		{
+			for (Item item : inventory.getItems())
+			{
+				if (isChargedInfernalAxe(item))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	private static boolean isChargedInfernalAxe(Item item)
+	{
+		return item != null && (item.getId() == ItemID.INFERNAL_AXE || item.getId() == ItemID.TRAILBLAZER_AXE
+			|| item.getId() == ItemID.TRAILBLAZER_RELOADED_AXE);
+	}
+
+	private void finishInfernalBurn()
+	{
+		long firemakingXp = infernalBurn.finishTick(lastFmXp == Experience.MAX_SKILL_XP);
+		LogAward award = lastOrdinaryLog;
+		lastOrdinaryLog = null;
+		if (firemakingXp != InfernalAxeBurn.NO_BURN && award != null)
+		{
+			award.session.recordBurnedAward(award.type, award.bucket, firemakingXp);
+			award.lifetime.recordBurnedAward(award.type, award.day, firemakingXp);
 			markDirty();
 			refreshPanel();
 		}
@@ -484,6 +611,11 @@ public class ForestryTrackerPlugin extends Plugin
 		{
 			return;
 		}
+		if (lastFmXp < 0 && client.getGameState() == GameState.LOGGED_IN)
+		{
+			lastFmXp = client.getSkillExperience(Skill.FIREMAKING);
+		}
+		finishInfernalBurn();
 		// Events whose entities all despawned last tick and did not come back are over.
 		if (!pendingEnd.isEmpty())
 		{
@@ -664,12 +796,15 @@ public class ForestryTrackerPlugin extends Plugin
 			return;
 		}
 
+		finishInfernalBurn();
 		savePersisted();
 		loadedProfile = null;
 		session = null;
 		lifetime = new LifetimeStats();
 		clearLiveEntities();
 		lastWcXp = -1;
+		lastFmXp = -1;
+		lastSmokeStart = -1;
 		chatState.reset();
 
 		if (profile != null)

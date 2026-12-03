@@ -51,7 +51,8 @@ public class ForestryTrackerPluginChatTest
 
 	private boolean handle(ChatMessageType type, String message)
 	{
-		return ForestryTrackerPlugin.handleChatMessage(type, message, () -> session, liveEntities, lifetime, DAY, chatState);
+		return ForestryTrackerPlugin.handleChatMessage(type, message, () -> session, liveEntities, lifetime, DAY,
+			chatState, log -> {});
 	}
 
 	// --- Leprechaun's Luck (real captured messages) --------------------------------------------------------------

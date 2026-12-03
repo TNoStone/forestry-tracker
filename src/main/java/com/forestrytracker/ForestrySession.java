@@ -64,8 +64,14 @@ public class ForestrySession
 	private Instant lastBarkAward;
 	@Getter
 	private int eventsSeen;
-	@Getter
 	private int logsCut;
+	@Getter
+	private int burnedLogs;
+	private int burnsExcludedFromLogs;
+	@Getter
+	private int fellingNoLogChops;
+	@Getter
+	private long infernalFiremakingXp;
 	@Getter
 	private long xpGained;
 
@@ -125,6 +131,10 @@ public class ForestrySession
 		this.lastBarkAward = toInstant(state.lastBarkAward);
 		this.eventsSeen = state.eventsSeen;
 		this.logsCut = state.logsCut;
+		this.burnedLogs = state.burnedLogs;
+		this.burnsExcludedFromLogs = state.burnsExcludedFromLogs;
+		this.fellingNoLogChops = state.fellingNoLogChops;
+		this.infernalFiremakingXp = state.infernalFiremakingXp;
 		this.xpGained = state.xpGained;
 		this.pausedMillis = state.pausedMillis;
 		if (state.eventCounts != null)
@@ -193,6 +203,10 @@ public class ForestrySession
 		state.lastBarkAward = toMillis(lastBarkAward);
 		state.eventsSeen = eventsSeen;
 		state.logsCut = logsCut;
+		state.burnedLogs = burnedLogs;
+		state.burnsExcludedFromLogs = burnsExcludedFromLogs;
+		state.fellingNoLogChops = fellingNoLogChops;
+		state.infernalFiremakingXp = infernalFiremakingXp;
 		state.xpGained = xpGained;
 		state.pausedMillis = pausedMillis;
 		state.eventCounts.putAll(eventCounts);
@@ -378,11 +392,16 @@ public class ForestrySession
 		touch();
 	}
 
-	/** Records one log (or mushroom) cut; {@code type} is the display name, e.g. "Oak logs". */
 	public void addLog(String type)
 	{
+		addLogAward(type);
+	}
+
+	/** Returns the award's timeline bucket for same-tick burn attribution. */
+	TimeBucket addLogAward(String type)
+	{
 		logsByType.merge(type, 1, Integer::sum);
-		incrementLogs();
+		return incrementLogs();
 	}
 
 	void addBonusLog(BonusLog source)
@@ -391,11 +410,39 @@ public class ForestrySession
 		incrementLogs();
 	}
 
-	private void incrementLogs()
+	void recordBurnedAward(String type, TimeBucket bucket, long firemakingXp)
+	{
+		burnedLogs++;
+		burnsExcludedFromLogs++;
+		infernalFiremakingXp += firemakingXp;
+		logsCut--;
+		logsByType.computeIfPresent(type, (key, count) -> count == 1 ? null : count - 1);
+		bucket.logs--;
+	}
+
+	void addFellingNoLogChop()
+	{
+		fellingNoLogChops++;
+		touch();
+	}
+
+	private TimeBucket incrementLogs()
 	{
 		logsCut++;
-		bucket().logs++;
+		TimeBucket bucket = bucket();
+		bucket.logs++;
 		touch();
+		return bucket;
+	}
+
+	int getUnattributedBurns()
+	{
+		return Math.max(0, burnedLogs - burnsExcludedFromLogs);
+	}
+
+	public int getLogsCut()
+	{
+		return Math.max(0, logsCut - getUnattributedBurns());
 	}
 
 	/** Records Woodcutting experience gained. */
@@ -474,7 +521,7 @@ public class ForestrySession
 
 	public int getLogsPerHour()
 	{
-		return (int) perHour(logsCut);
+		return (int) perHour(getLogsCut());
 	}
 
 	public long getXpPerHour()

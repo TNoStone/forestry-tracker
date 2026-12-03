@@ -99,6 +99,8 @@ class ForestryTrackerPanel extends PluginPanel
 
 	private final CollapsibleSection logsSection;
 	private final HBarChart logsChart = new HBarChart("", LOGS_COLOR);
+	private final JLabel infernalSummary = logOutcomeLabel();
+	private final JLabel fellingSummary = logOutcomeLabel();
 
 	private final CollapsibleSection chartsSection;
 	private final JPanel chartsTimeSeries = new JPanel();
@@ -135,6 +137,8 @@ class ForestryTrackerPanel extends PluginPanel
 
 	private final CollapsibleSection lifeLogsSection;
 	private final HBarChart lifeLogsChart = new HBarChart("", LOGS_COLOR);
+	private final JLabel lifeInfernalSummary = logOutcomeLabel();
+	private final JLabel lifeFellingSummary = logOutcomeLabel();
 
 	private final CollapsibleSection lifeDaysSection;
 	private final BarChart lifeBarkPerDay = new BarChart("Bark per day", BARK_COLOR, CHART_HEIGHT);
@@ -185,7 +189,7 @@ class ForestryTrackerPanel extends PluginPanel
 		lifeLogsSection = new CollapsibleSection("Logs", ItemID.LOGS, itemManager, true);
 		lifeDaysSection = new CollapsibleSection("Last 14 days", null, null, true);
 
-		String logsHelp = "Counts log and bonus award messages. A felling axe with rations can award XP without a log.";
+		String logsHelp = "Includes received logs, log bonuses and Sulliuscep mushrooms. Axe burns and clean cuts add zero.";
 		logsTile.setToolTipText(logsHelp);
 		lifeLogsTile.setToolTipText(logsHelp);
 		String xpHelp = "Woodcutting XP includes equipment bonuses such as the Lumberjack outfit.";
@@ -291,6 +295,8 @@ class ForestryTrackerPanel extends PluginPanel
 		sessionTab.add(Box.createVerticalStrut(6));
 
 		logsSection.getBody().add(logsChart);
+		logsSection.getBody().add(infernalSummary);
+		logsSection.getBody().add(fellingSummary);
 		sessionTab.add(logsSection);
 		sessionTab.add(Box.createVerticalStrut(6));
 
@@ -361,6 +367,8 @@ class ForestryTrackerPanel extends PluginPanel
 		lifetimeTab.add(Box.createVerticalStrut(6));
 
 		lifeLogsSection.getBody().add(lifeLogsChart);
+		lifeLogsSection.getBody().add(lifeInfernalSummary);
+		lifeLogsSection.getBody().add(lifeFellingSummary);
 		lifetimeTab.add(lifeLogsSection);
 		lifetimeTab.add(Box.createVerticalStrut(6));
 
@@ -468,7 +476,7 @@ class ForestryTrackerPanel extends PluginPanel
 			eventTable.render(e -> 0, e -> 0, 0);
 			renderRecentEvents(List.of());
 			logsChart.setData(java.util.Collections.emptyMap());
-			logsSection.setCount("0");
+			renderLogTotals(logsSection, infernalSummary, fellingSummary, 0, 0, 0, 0);
 			ensureBucketCharts(1);
 			logsBucketChart.setData(new double[0], null, "0m", "0m");
 			barkBucketChart.setData(new double[0], null, "0m", "0m");
@@ -513,8 +521,10 @@ class ForestryTrackerPanel extends PluginPanel
 
 		renderRecentEvents(session.getHistory());
 
-		logsChart.setData(logBreakdown(session.getLogsByType(), session::getBonusLogs));
-		logsSection.setCount(fmt(session.getLogsCut()));
+		logsChart.setData(logBreakdown(session.getLogsByType(), session::getBonusLogs, session.getUnattributedBurns()));
+		logsChart.setToolTipText(olderWoodTypesTooltip(session.getUnattributedBurns()));
+		renderLogTotals(logsSection, infernalSummary, fellingSummary, session.getLogsCut(), session.getBurnedLogs(),
+			session.getInfernalFiremakingXp(), session.getFellingNoLogChops());
 
 		renderCharts(session);
 		renderRates(session);
@@ -553,6 +563,7 @@ class ForestryTrackerPanel extends PluginPanel
 			: RelativeTime.elapsed(Duration.ofMillis(merged.get(merged.size() - 1).start - session.getStart().toEpochMilli()));
 
 		logsBucketChart.setData(logs, null, xStart, xEnd);
+		logsBucketChart.setToolTipText(olderLogTimelineTooltip(session.getUnattributedBurns()));
 		barkBucketChart.setData(bark, null, xStart, xEnd);
 		xpBucketChart.setData(xp, null, xStart, xEnd);
 		// The newest slice is still filling while the session is active.
@@ -624,8 +635,10 @@ class ForestryTrackerPanel extends PluginPanel
 		lifeEventTable.render(life::getEventCount, life::getBarkForEvent, life.getEventsSeen());
 		lifeEventsSection.setCount(fmt(life.getEventsSeen()));
 
-		lifeLogsChart.setData(logBreakdown(life.getLogsByType(), life::getBonusLogs));
-		lifeLogsSection.setCount(fmt(life.getLogs()));
+		lifeLogsChart.setData(logBreakdown(life.getLogsByType(), life::getBonusLogs, life.getUnattributedBurns()));
+		lifeLogsChart.setToolTipText(olderWoodTypesTooltip(life.getUnattributedBurns()));
+		renderLogTotals(lifeLogsSection, lifeInfernalSummary, lifeFellingSummary, life.getLogs(), life.getBurnedLogs(),
+			life.getInfernalFiremakingXp(), life.getFellingNoLogChops());
 
 		LocalDate today = LocalDate.now();
 		double[] barkPerDay = new double[14];
@@ -643,6 +656,7 @@ class ForestryTrackerPanel extends PluginPanel
 		String xEnd = DAY_LABEL.format(today);
 		lifeBarkPerDay.setData(barkPerDay, null, xStart, xEnd);
 		lifeLogsPerDay.setData(logsPerDay, null, xStart, xEnd);
+		lifeLogsPerDay.setToolTipText(olderLogTimelineTooltip(life.getUnattributedBurns()));
 		lifeEventsPerDay.setData(eventsPerDay, null, xStart, xEnd);
 	}
 
@@ -774,15 +788,67 @@ class ForestryTrackerPanel extends PluginPanel
 		return row;
 	}
 
-	static Map<String, Integer> logBreakdown(Map<String, Integer> logsByType, ToIntFunction<BonusLog> bonusCount)
+	static Map<String, Integer> logBreakdown(Map<String, Integer> logsByType, ToIntFunction<BonusLog> bonusCount,
+		int unattributedBurns)
 	{
 		Map<String, Integer> rows = new LinkedHashMap<>();
 		logsByType.forEach((type, count) -> rows.merge("Logs".equals(type) ? "Plain logs" : type, count, Integer::sum));
+		Integer mushrooms = rows.remove("Mushrooms");
+		if (unattributedBurns > 0 && !rows.isEmpty())
+		{
+			int remaining = Math.max(0, rows.values().stream().mapToInt(Integer::intValue).sum() - unattributedBurns);
+			// Older builds saved the burn total without the wood types.
+			String label = rows.size() == 1 ? rows.keySet().iterator().next() : "Regular logs";
+			rows.clear();
+			rows.put(label, remaining);
+		}
+		if (mushrooms != null)
+		{
+			rows.put("Mushrooms", mushrooms);
+		}
 		for (BonusLog source : BonusLog.values())
 		{
 			rows.put(source.getDisplayName(), bonusCount.applyAsInt(source));
 		}
 		return rows;
+	}
+
+	private static String olderWoodTypesTooltip(int unattributedBurns)
+	{
+		return unattributedBurns > 0 ? "Older burns were saved without wood types. Regular logs may be grouped." : null;
+	}
+
+	private static String olderLogTimelineTooltip(int unattributedBurns)
+	{
+		return unattributedBurns > 0 ? "Older burns were saved without dates. Historical points may include burned logs." : null;
+	}
+
+	private static JLabel logOutcomeLabel()
+	{
+		JLabel label = mutedLabel("");
+		label.setBorder(BorderFactory.createEmptyBorder(4, 2, 0, 2));
+		label.setVisible(false);
+		return label;
+	}
+
+	private static void renderLogTotals(CollapsibleSection section, JLabel infernal, JLabel felling, int logs,
+		int burned, long firemakingXp, int noLogChops)
+	{
+		section.setCount(fmt(logs) + " received");
+		infernal.setVisible(burned > 0);
+		if (burned > 0)
+		{
+			infernal.setText("Infernal axe · " + BarChart.format(burned) + " burned · "
+				+ BarChart.format(firemakingXp) + " FM XP");
+			infernal.setToolTipText(fmt(burned) + " logs burned on the chop. "
+				+ fmt(firemakingXp) + " Firemaking XP from matched axe burns.");
+		}
+		felling.setVisible(noLogChops > 0);
+		if (noLogChops > 0)
+		{
+			felling.setText("Felling axe · " + BarChart.format(noLogChops) + (noLogChops == 1 ? " no-log chop" : " no-log chops"));
+			felling.setToolTipText("Successful chops that yielded no base log. Any bonus log from the chop counts in Logs.");
+		}
 	}
 
 	private static JLabel smallValueLabel()

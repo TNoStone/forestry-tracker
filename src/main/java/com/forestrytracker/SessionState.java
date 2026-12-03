@@ -23,6 +23,10 @@ class SessionState
 	Long lastBarkAward;
 	int eventsSeen;
 	int logsCut;
+	int burnedLogs;
+	int burnsExcludedFromLogs;
+	int fellingNoLogChops;
+	long infernalFiremakingXp;
 	long xpGained;
 	long pausedMillis;
 	Map<ForestryEvent, Integer> eventCounts = new EnumMap<>(ForestryEvent.class);
