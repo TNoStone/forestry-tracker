@@ -36,7 +36,9 @@ Every overlay line can be toggled in the plugin settings.
   between events, leaves per hour)
 - Lifetime tab: the same totals across all sessions on the character, plus bark, logs and events per
   day for the last 14 days
-- Reset buttons for the session and for lifetime stats
+- **Reset session** in the Session tab clears the current session and keeps the character's lifetime stats.
+- **Reset lifetime** in the Lifetime tab clears the character's lifetime totals, breakdowns, and retained
+  daily history and keeps the current session. Both actions ask for confirmation with **Cancel** selected.
 
 Everything is saved per character in your RuneLite profile. The current session survives closing the
 client (it resumes where it left off, or times out as usual). The session goes idle after a

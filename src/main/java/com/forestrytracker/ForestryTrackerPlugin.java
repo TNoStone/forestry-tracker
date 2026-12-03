@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import javax.inject.Inject;
 import javax.swing.SwingUtilities;
@@ -33,9 +34,9 @@ import net.runelite.api.events.GameTick;
 import net.runelite.api.events.NpcDespawned;
 import net.runelite.api.events.NpcSpawned;
 import net.runelite.api.events.StatChanged;
+import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
-import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.events.RuneScapeProfileChanged;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.plugins.Plugin;
@@ -63,8 +64,7 @@ public class ForestryTrackerPlugin extends Plugin
 
 	private Client client;
 
-	@Inject
-	private ConfigManager configManager;
+	private ClientThread clientThread;
 
 	private ForestryTrackerConfig config;
 
@@ -175,10 +175,11 @@ public class ForestryTrackerPlugin extends Plugin
 	}
 
 	@Inject
-	void configureTracking(Client client, ForestryProfileStore profileStore, ForestryTrackerConfig config, Gson gson,
-		ScheduledExecutorService executor)
+	void configureTracking(Client client, ClientThread clientThread, ForestryProfileStore profileStore,
+		ForestryTrackerConfig config, Gson gson, ScheduledExecutorService executor)
 	{
 		this.client = client;
+		this.clientThread = clientThread;
 		this.profileStore = profileStore;
 		this.config = config;
 		this.gson = gson;
@@ -202,43 +203,44 @@ public class ForestryTrackerPlugin extends Plugin
 		return lifetime.getBark();
 	}
 
-	public synchronized void resetSession()
+	enum ResetScope
 	{
-		if (!hasLoadedProfile())
+		SESSION,
+		LIFETIME
+	}
+
+	void requestReset(ResetScope scope, BooleanSupplier confirm)
+	{
+		String profile = captureResetProfile();
+		if (profile != null && confirm.getAsBoolean())
+		{
+			clientThread.invokeLater(() -> applyReset(profile, scope));
+		}
+	}
+
+	private synchronized String captureResetProfile()
+	{
+		return hasLoadedProfile() ? loadedProfile : null;
+	}
+
+	private synchronized void applyReset(String profile, ResetScope scope)
+	{
+		if (!profile.equals(loadedProfile) || !hasLoadedProfile())
 		{
 			return;
 		}
-		session = null;
-		clearLiveEntities();
+		if (scope == ResetScope.SESSION)
+		{
+			session = null;
+			clearLiveEntities();
+		}
+		else
+		{
+			lifetime = new LifetimeStats();
+		}
 		markDirty();
 		savePersisted();
 		refreshPanel();
-	}
-
-	public synchronized void resetLifetime()
-	{
-		if (!hasLoadedProfile())
-		{
-			return;
-		}
-		lifetime = new LifetimeStats();
-		markDirty();
-		savePersisted();
-		refreshPanel();
-	}
-
-	@Subscribe
-	public void onConfigChanged(ConfigChanged event)
-	{
-		if (!ForestryTrackerConfig.GROUP.equals(event.getGroup()))
-		{
-			return;
-		}
-		if (ForestryTrackerConfig.RESET_LIFETIME_KEY.equals(event.getKey()) && config.resetLifetimeBark())
-		{
-			resetLifetime();
-			configManager.setConfiguration(ForestryTrackerConfig.GROUP, ForestryTrackerConfig.RESET_LIFETIME_KEY, false);
-		}
 	}
 
 	@Subscribe
