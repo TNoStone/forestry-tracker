@@ -29,6 +29,7 @@ class SessionState
 	Map<ForestryEvent, Integer> barkByEvent = new EnumMap<>(ForestryEvent.class);
 	Map<LeafType, Integer> leaves = new EnumMap<>(LeafType.class);
 	Map<String, Integer> logsByType = new LinkedHashMap<>();
+	Map<BonusLog, Integer> bonusLogs = new EnumMap<>(BonusLog.class);
 	List<RecordState> history = new ArrayList<>();
 	List<TimeBucket> timeline = new ArrayList<>();
 

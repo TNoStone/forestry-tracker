@@ -16,6 +16,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.ToIntFunction;
@@ -97,7 +98,7 @@ class ForestryTrackerPanel extends PluginPanel
 	private final RecentEventRow[] recentEventRows = new RecentEventRow[10];
 
 	private final CollapsibleSection logsSection;
-	private final HBarChart logsChart = new HBarChart("Logs by type", LOGS_COLOR);
+	private final HBarChart logsChart = new HBarChart("", LOGS_COLOR);
 
 	private final CollapsibleSection chartsSection;
 	private final JPanel chartsTimeSeries = new JPanel();
@@ -133,7 +134,7 @@ class ForestryTrackerPanel extends PluginPanel
 	private final EventTable lifeEventTable = new EventTable(false, "No events yet.");
 
 	private final CollapsibleSection lifeLogsSection;
-	private final HBarChart lifeLogsChart = new HBarChart("Logs by type", LOGS_COLOR);
+	private final HBarChart lifeLogsChart = new HBarChart("", LOGS_COLOR);
 
 	private final CollapsibleSection lifeDaysSection;
 	private final BarChart lifeBarkPerDay = new BarChart("Bark per day", BARK_COLOR, CHART_HEIGHT);
@@ -183,6 +184,13 @@ class ForestryTrackerPanel extends PluginPanel
 		lifeEventsSection = new CollapsibleSection("Event breakdown", ItemID.FORESTRY_KIT, itemManager, true);
 		lifeLogsSection = new CollapsibleSection("Logs", ItemID.LOGS, itemManager, true);
 		lifeDaysSection = new CollapsibleSection("Last 14 days", null, null, true);
+
+		String logsHelp = "Counts log and bonus award messages. A felling axe with rations can award XP without a log.";
+		logsTile.setToolTipText(logsHelp);
+		lifeLogsTile.setToolTipText(logsHelp);
+		String xpHelp = "Woodcutting XP includes equipment bonuses such as the Lumberjack outfit.";
+		xpTile.setToolTipText(xpHelp);
+		lifeXpTile.setToolTipText(xpHelp);
 
 		buildSessionTab();
 		buildLifetimeTab();
@@ -460,6 +468,7 @@ class ForestryTrackerPanel extends PluginPanel
 			eventTable.render(e -> 0, e -> 0, 0);
 			renderRecentEvents(List.of());
 			logsChart.setData(java.util.Collections.emptyMap());
+			logsSection.setCount("0");
 			ensureBucketCharts(1);
 			logsBucketChart.setData(new double[0], null, "0m", "0m");
 			barkBucketChart.setData(new double[0], null, "0m", "0m");
@@ -504,7 +513,7 @@ class ForestryTrackerPanel extends PluginPanel
 
 		renderRecentEvents(session.getHistory());
 
-		logsChart.setData(session.getLogsByType());
+		logsChart.setData(logBreakdown(session.getLogsByType(), session::getBonusLogs));
 		logsSection.setCount(fmt(session.getLogsCut()));
 
 		renderCharts(session);
@@ -615,7 +624,7 @@ class ForestryTrackerPanel extends PluginPanel
 		lifeEventTable.render(life::getEventCount, life::getBarkForEvent, life.getEventsSeen());
 		lifeEventsSection.setCount(fmt(life.getEventsSeen()));
 
-		lifeLogsChart.setData(life.getLogsByType());
+		lifeLogsChart.setData(logBreakdown(life.getLogsByType(), life::getBonusLogs));
 		lifeLogsSection.setCount(fmt(life.getLogs()));
 
 		LocalDate today = LocalDate.now();
@@ -763,6 +772,17 @@ class ForestryTrackerPanel extends PluginPanel
 		row.add(l, BorderLayout.WEST);
 		row.add(value, BorderLayout.EAST);
 		return row;
+	}
+
+	static Map<String, Integer> logBreakdown(Map<String, Integer> logsByType, ToIntFunction<BonusLog> bonusCount)
+	{
+		Map<String, Integer> rows = new LinkedHashMap<>();
+		logsByType.forEach((type, count) -> rows.merge("Logs".equals(type) ? "Plain logs" : type, count, Integer::sum));
+		for (BonusLog source : BonusLog.values())
+		{
+			rows.put(source.getDisplayName(), bonusCount.applyAsInt(source));
+		}
+		return rows;
 	}
 
 	private static JLabel smallValueLabel()

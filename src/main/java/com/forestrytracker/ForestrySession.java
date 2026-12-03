@@ -80,6 +80,7 @@ public class ForestrySession
 	private final Map<ForestryEvent, Integer> barkByEvent = new EnumMap<>(ForestryEvent.class);
 	private final Map<LeafType, Integer> leaves = new EnumMap<>(LeafType.class);
 	private final Map<String, Integer> logsByType = new LinkedHashMap<>();
+	private final Map<BonusLog, Integer> bonusLogs = new EnumMap<>(BonusLog.class);
 	private final List<EventRecord> history = new ArrayList<>();
 	private final List<TimeBucket> timeline = new ArrayList<>();
 
@@ -142,6 +143,10 @@ public class ForestrySession
 		{
 			state.logsByType.forEach((k, v) -> putIfPresent(logsByType, k, v));
 		}
+		if (state.bonusLogs != null)
+		{
+			state.bonusLogs.forEach((k, v) -> putIfPresent(bonusLogs, k, v));
+		}
 		if (state.history != null)
 		{
 			for (SessionState.RecordState r : state.history)
@@ -194,6 +199,7 @@ public class ForestrySession
 		state.barkByEvent.putAll(barkByEvent);
 		state.leaves.putAll(leaves);
 		state.logsByType.putAll(logsByType);
+		state.bonusLogs.putAll(bonusLogs);
 		state.timeline.addAll(timeline);
 
 		if (currentEvent != null)
@@ -375,8 +381,19 @@ public class ForestrySession
 	/** Records one log (or mushroom) cut; {@code type} is the display name, e.g. "Oak logs". */
 	public void addLog(String type)
 	{
-		logsCut++;
 		logsByType.merge(type, 1, Integer::sum);
+		incrementLogs();
+	}
+
+	void addBonusLog(BonusLog source)
+	{
+		bonusLogs.merge(source, 1, Integer::sum);
+		incrementLogs();
+	}
+
+	private void incrementLogs()
+	{
+		logsCut++;
 		bucket().logs++;
 		touch();
 	}
@@ -423,6 +440,11 @@ public class ForestrySession
 	public Map<String, Integer> getLogsByType()
 	{
 		return Collections.unmodifiableMap(logsByType);
+	}
+
+	int getBonusLogs(BonusLog source)
+	{
+		return bonusLogs.getOrDefault(source, 0);
 	}
 
 	/** Newest first. */

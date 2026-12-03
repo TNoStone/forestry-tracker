@@ -56,8 +56,10 @@ unless "New session after timeout" is turned off.
 - **Leaves** are counted one at a time from the kit pickup chat message ("Some [type] leaves fall
   to the ground and you place them into your Forestry kit."), since the client does not push forestry
   kit contents while the kit is closed.
-- **Logs** are counted from the "You get some ... logs." message, and **XP** from Woodcutting stat
-  changes.
+- **Logs** counts regular cut messages and bonus awards from Nature offerings and Kandarin
+  headgear. The Logs chart shows regular wood types and known bonus sources on the same scale.
+  **XP** comes from Woodcutting stat changes and includes equipment bonuses. A felling axe with
+  rations can award XP without yielding a log.
 
 ## Known limitations
 

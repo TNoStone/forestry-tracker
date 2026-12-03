@@ -27,6 +27,7 @@ class LifetimeStats
 	private Map<ForestryEvent, Integer> barkByEvent = new EnumMap<>(ForestryEvent.class);
 	private Map<LeafType, Integer> leaves = new EnumMap<>(LeafType.class);
 	private Map<String, Integer> logsByType = new LinkedHashMap<>();
+	private Map<BonusLog, Integer> bonusLogs = new EnumMap<>(BonusLog.class);
 	private Map<String, DayStats> days = new TreeMap<>();
 
 	void addBark(int amount, ForestryEvent event, String day)
@@ -57,8 +58,19 @@ class LifetimeStats
 
 	void addLog(String type, String day)
 	{
-		logs++;
 		logsByType.merge(type, 1, Integer::sum);
+		incrementLogs(day);
+	}
+
+	void addBonusLog(BonusLog source, String day)
+	{
+		bonusLogs.merge(source, 1, Integer::sum);
+		incrementLogs(day);
+	}
+
+	private void incrementLogs(String day)
+	{
+		logs++;
 		day(day).logs++;
 	}
 
@@ -101,6 +113,11 @@ class LifetimeStats
 		return Collections.unmodifiableMap(logsByType);
 	}
 
+	int getBonusLogs(BonusLog source)
+	{
+		return bonusLogs.getOrDefault(source, 0);
+	}
+
 	/** Oldest day first. */
 	Map<String, DayStats> getDays()
 	{
@@ -132,6 +149,7 @@ class LifetimeStats
 		eventCounts = copy(eventCounts, ForestryEvent.class);
 		barkByEvent = copy(barkByEvent, ForestryEvent.class);
 		leaves = copy(leaves, LeafType.class);
+		bonusLogs = copy(bonusLogs, BonusLog.class);
 		logsByType = logsByType == null ? new LinkedHashMap<>() : new LinkedHashMap<>(logsByType);
 		Map<String, DayStats> sortedDays = new TreeMap<>();
 		if (days != null)

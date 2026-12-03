@@ -162,6 +162,37 @@ public class ForestryTrackerPluginChatTest
 	}
 
 	@Test
+	public void bothBonusesAndTheBaseLogCountIndependently()
+	{
+		assertTrue(handle(ChatMessageType.SPAM, "The nature offerings enabled you to chop an extra log."));
+		assertTrue(handle(ChatMessageType.SPAM, "You get some logs."));
+		assertFalse(handle(ChatMessageType.GAMEMESSAGE, "The basket is full."));
+		assertTrue(handle(ChatMessageType.SPAM, "Your Kandarin headgear provides you with an additional log."));
+
+		assertEquals(3, session.getLogsCut());
+		assertEquals(3, lifetime.getLogs());
+		assertEquals(3, lifetime.getDays().get(DAY).logs);
+		assertEquals(Map.of("Logs", 1), session.getLogsByType());
+		assertEquals(Map.of("Logs", 1), lifetime.getLogsByType());
+		for (BonusLog source : BonusLog.values())
+		{
+			assertEquals(1, session.getBonusLogs(source));
+			assertEquals(1, lifetime.getBonusLogs(source));
+		}
+	}
+
+	@Test
+	public void bonusWithoutABaseMessageDoesNotInventAnOrdinaryLog()
+	{
+		assertTrue(handle(ChatMessageType.SPAM, "The nature offerings enabled you to chop an extra log."));
+
+		assertEquals(1, session.getLogsCut());
+		assertEquals(1, lifetime.getLogs());
+		assertEquals(1, lifetime.getBonusLogs(BonusLog.NATURE_OFFERINGS));
+		assertTrue(lifetime.getLogsByType().isEmpty());
+	}
+
+	@Test
 	public void ritualCompletionGameMessageIsIgnored()
 	{
 		assertFalse(handle(ChatMessageType.GAMEMESSAGE,

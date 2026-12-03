@@ -364,22 +364,21 @@ public class ForestryTrackerPlugin extends Plugin
 			return true;
 		}
 
-		if (type != ChatMessageType.SPAM && type != ChatMessageType.GAMEMESSAGE)
+		if (type != ChatMessageType.MESBOX)
 		{
-			return false;
-		}
-
-		LeafType leafType = ChatParser.parseLeaves(message);
-		if (leafType != null)
-		{
-			sessionSupplier.get().addLeaves(leafType, 1);
-			lifetime.addLeaves(leafType, 1, today);
-			log.debug("Leaf collected: {}", leafType);
-			return true;
+			LeafType leafType = ChatParser.parseLeaves(message);
+			if (leafType != null)
+			{
+				sessionSupplier.get().addLeaves(leafType, 1);
+				lifetime.addLeaves(leafType, 1, today);
+				log.debug("Leaf collected: {}", leafType);
+				return true;
+			}
 		}
 
 		String logType = ChatParser.parseLog(message);
-		if (logType != null)
+		BonusLog bonusLog = logType == null ? ChatParser.parseBonusLog(message) : null;
+		if (logType != null || bonusLog != null)
 		{
 			ForestrySession s = sessionSupplier.get();
 			ForestryEvent current = s.getCurrentEvent();
@@ -393,9 +392,18 @@ public class ForestryTrackerPlugin extends Plugin
 				s.endEvent();
 				log.debug("Forestry event ended: {} (player resumed chopping)", current);
 			}
-			s.addLog(logType);
-			lifetime.addLog(logType, today);
-			log.debug("Log cut: {}", logType);
+			if (bonusLog == null)
+			{
+				s.addLog(logType);
+				lifetime.addLog(logType, today);
+				log.debug("Log cut: {}", logType);
+			}
+			else
+			{
+				s.addBonusLog(bonusLog);
+				lifetime.addBonusLog(bonusLog, today);
+				log.debug("Bonus log received: {}", bonusLog);
+			}
 			return true;
 		}
 

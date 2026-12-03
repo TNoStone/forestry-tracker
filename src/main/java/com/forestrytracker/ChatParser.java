@@ -135,6 +135,20 @@ final class ChatParser
 		return capitalize(m.group(1));
 	}
 
+	static BonusLog parseBonusLog(String msg)
+	{
+		String message = stripFormatting(msg);
+		if ("The nature offerings enabled you to chop an extra log.".equalsIgnoreCase(message))
+		{
+			return BonusLog.NATURE_OFFERINGS;
+		}
+		if ("Your Kandarin headgear provides you with an additional log.".equalsIgnoreCase(message))
+		{
+			return BonusLog.KANDARIN_HEADGEAR;
+		}
+		return null;
+	}
+
 	private static String capitalize(String s)
 	{
 		if (s == null || s.isEmpty())

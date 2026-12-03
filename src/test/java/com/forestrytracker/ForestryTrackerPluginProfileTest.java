@@ -1,7 +1,9 @@
 package com.forestrytracker;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonObject;
 import java.lang.reflect.Proxy;
+import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
@@ -185,6 +187,54 @@ public class ForestryTrackerPluginProfileTest
 		assertEquals(21, savedSession(FIRST_PROFILE).logsCut);
 		assertEquals(100, savedLifetime(SECOND_PROFILE).getLogs());
 		assertEquals(5, savedSession(SECOND_PROFILE).logsCut);
+	}
+
+	@Test
+	public void bonusLogsPersistBySourceAndContributeToTheTotal()
+	{
+		Map<String, String> saved = store.snapshots.get(FIRST_PROFILE);
+		for (String key : saved.keySet())
+		{
+			JsonObject previousFormat = gson.fromJson(saved.get(key), JsonObject.class);
+			previousFormat.remove("bonusLogs");
+			saved.put(key, gson.toJson(previousFormat));
+		}
+		gameState = GameState.LOGGED_IN;
+		plugin.startTracking();
+		assertEquals(0, plugin.getLifetime().getBonusLogs(BonusLog.NATURE_OFFERINGS));
+		assertEquals(0, plugin.getSession().getBonusLogs(BonusLog.KANDARIN_HEADGEAR));
+
+		woodcuttingXp(1_000);
+		woodcuttingXp(1_282);
+		assertStats(500, 20);
+		assertEquals(282, plugin.getLifetime().getXp());
+		assertEquals(282, plugin.getSession().getXpGained());
+
+		plugin.onChatMessage(new ChatMessage(null, ChatMessageType.MESBOX, "", LOG_MESSAGE, "", 0));
+		plugin.onChatMessage(new ChatMessage(null, ChatMessageType.SPAM, "",
+			"<col=0000ff>The nature offerings enabled you to chop an extra log.</col>", "", 0));
+		plugin.onChatMessage(new ChatMessage(null, ChatMessageType.SPAM, "",
+			"Your Kandarin headgear provides you with an additional log.", "", 0));
+		plugin.stopTracking();
+		plugin.startTracking();
+
+		assertStats(503, 23);
+		assertEquals(501, plugin.getLifetime().getLogsByType().get("Willow logs").intValue());
+		assertEquals(21, plugin.getSession().getLogsByType().get("Willow logs").intValue());
+		assertEquals(3, plugin.getLifetime().getDays().get(LocalDate.now().toString()).logs);
+		assertEquals(23, plugin.getSession().getTimeline().stream().mapToInt(bucket -> bucket.logs).sum());
+		for (BonusLog source : BonusLog.values())
+		{
+			assertEquals(1, plugin.getLifetime().getBonusLogs(source));
+			assertEquals(1, plugin.getSession().getBonusLogs(source));
+		}
+
+		plugin.resetSession();
+		assertNull(plugin.getSession());
+		assertEquals(1, plugin.getLifetime().getBonusLogs(BonusLog.NATURE_OFFERINGS));
+		plugin.resetLifetime();
+		assertEquals(0, plugin.getLifetime().getBonusLogs(BonusLog.NATURE_OFFERINGS));
+		assertEquals(0, plugin.getLifetime().getBonusLogs(BonusLog.KANDARIN_HEADGEAR));
 	}
 
 	private void seedProfile(String profile, int lifetimeLogs, int sessionLogs)
