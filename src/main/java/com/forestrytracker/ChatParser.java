@@ -14,6 +14,8 @@ import java.util.regex.Pattern;
  */
 final class ChatParser
 {
+	static final String MUSHROOMS = "Mushrooms";
+
 	/**
 	 * Bark award message. The core Woodcutting plugin matches
 	 * "You've been awarded <col=..>N Anima-infused bark</col>."; this is slightly looser about the
@@ -33,6 +35,9 @@ final class ChatParser
 	private static final Pattern LOG_CUT_PATTERN = Pattern.compile(
 		"You get (?:some|an) ([\\w ]*?(?:logs?|mushrooms))\\.?",
 		Pattern.CASE_INSENSITIVE);
+	private static final Pattern FELLING_NO_LOG_PATTERN = Pattern.compile(
+		"(?:You consume a Forester['’]s ration to fuel a mighty chop\\.\\s*)?"
+			+ "You strike a clean cut without gathering any material\\.?", Pattern.CASE_INSENSITIVE);
 
 	/**
 	 * Leprechaun's Luck: after standing in the rainbow, the next several log cuts each pay bark. This
@@ -133,6 +138,25 @@ final class ChatParser
 			return null;
 		}
 		return capitalize(m.group(1));
+	}
+
+	static BonusLog parseBonusLog(String msg)
+	{
+		String message = stripFormatting(msg);
+		if ("The nature offerings enabled you to chop an extra log.".equalsIgnoreCase(message))
+		{
+			return BonusLog.NATURE_OFFERINGS;
+		}
+		if ("Your Kandarin headgear provides you with an additional log.".equalsIgnoreCase(message))
+		{
+			return BonusLog.KANDARIN_HEADGEAR;
+		}
+		return null;
+	}
+
+	static boolean isFellingNoLogChop(String message)
+	{
+		return FELLING_NO_LOG_PATTERN.matcher(stripFormatting(message)).matches();
 	}
 
 	private static String capitalize(String s)

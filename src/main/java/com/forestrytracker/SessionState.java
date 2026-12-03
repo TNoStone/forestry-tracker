@@ -23,12 +23,18 @@ class SessionState
 	Long lastBarkAward;
 	int eventsSeen;
 	int logsCut;
+	int mushrooms;
+	int burnedLogs;
+	int burnsExcludedFromLogs;
+	int fellingNoLogChops;
+	long infernalFiremakingXp;
 	long xpGained;
 	long pausedMillis;
 	Map<ForestryEvent, Integer> eventCounts = new EnumMap<>(ForestryEvent.class);
 	Map<ForestryEvent, Integer> barkByEvent = new EnumMap<>(ForestryEvent.class);
 	Map<LeafType, Integer> leaves = new EnumMap<>(LeafType.class);
 	Map<String, Integer> logsByType = new LinkedHashMap<>();
+	Map<BonusLog, Integer> bonusLogs = new EnumMap<>(BonusLog.class);
 	List<RecordState> history = new ArrayList<>();
 	List<TimeBucket> timeline = new ArrayList<>();
 

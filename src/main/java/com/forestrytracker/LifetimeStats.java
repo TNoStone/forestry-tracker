@@ -19,14 +19,23 @@ class LifetimeStats
 	private int bark;
 	@Getter
 	private int eventsSeen;
-	@Getter
 	private int logs;
+	@Getter
+	private int mushrooms;
+	@Getter
+	private int burnedLogs;
+	private int burnsExcludedFromLogs;
+	@Getter
+	private int fellingNoLogChops;
+	@Getter
+	private long infernalFiremakingXp;
 	@Getter
 	private long xp;
 	private Map<ForestryEvent, Integer> eventCounts = new EnumMap<>(ForestryEvent.class);
 	private Map<ForestryEvent, Integer> barkByEvent = new EnumMap<>(ForestryEvent.class);
 	private Map<LeafType, Integer> leaves = new EnumMap<>(LeafType.class);
 	private Map<String, Integer> logsByType = new LinkedHashMap<>();
+	private Map<BonusLog, Integer> bonusLogs = new EnumMap<>(BonusLog.class);
 	private Map<String, DayStats> days = new TreeMap<>();
 
 	void addBark(int amount, ForestryEvent event, String day)
@@ -55,11 +64,55 @@ class LifetimeStats
 		}
 	}
 
-	void addLog(String type, String day)
+	DayStats addLog(String type, String day)
+	{
+		logsByType.merge(type, 1, Integer::sum);
+		return incrementLogs(day);
+	}
+
+	void addBonusLog(BonusLog source, String day)
+	{
+		bonusLogs.merge(source, 1, Integer::sum);
+		incrementLogs(day);
+	}
+
+	void addMushroom(String day)
+	{
+		mushrooms++;
+		day(day).mushrooms++;
+	}
+
+	void recordBurnedAward(String type, DayStats day, long firemakingXp)
+	{
+		burnedLogs++;
+		burnsExcludedFromLogs++;
+		infernalFiremakingXp += firemakingXp;
+		logs--;
+		logsByType.computeIfPresent(type, (key, count) -> count == 1 ? null : count - 1);
+		day.logs--;
+	}
+
+	void addFellingNoLogChop()
+	{
+		fellingNoLogChops++;
+	}
+
+	private DayStats incrementLogs(String key)
 	{
 		logs++;
-		logsByType.merge(type, 1, Integer::sum);
-		day(day).logs++;
+		DayStats stats = day(key);
+		stats.logs++;
+		return stats;
+	}
+
+	int getUnattributedBurns()
+	{
+		return Math.max(0, burnedLogs - burnsExcludedFromLogs);
+	}
+
+	public int getLogs()
+	{
+		return Math.max(0, logs - getUnattributedBurns());
 	}
 
 	void addXp(long delta, String day)
@@ -101,6 +154,11 @@ class LifetimeStats
 		return Collections.unmodifiableMap(logsByType);
 	}
 
+	int getBonusLogs(BonusLog source)
+	{
+		return bonusLogs.getOrDefault(source, 0);
+	}
+
 	/** Oldest day first. */
 	Map<String, DayStats> getDays()
 	{
@@ -132,6 +190,7 @@ class LifetimeStats
 		eventCounts = copy(eventCounts, ForestryEvent.class);
 		barkByEvent = copy(barkByEvent, ForestryEvent.class);
 		leaves = copy(leaves, LeafType.class);
+		bonusLogs = copy(bonusLogs, BonusLog.class);
 		logsByType = logsByType == null ? new LinkedHashMap<>() : new LinkedHashMap<>(logsByType);
 		Map<String, DayStats> sortedDays = new TreeMap<>();
 		if (days != null)
@@ -145,6 +204,13 @@ class LifetimeStats
 			});
 		}
 		days = sortedDays;
+		Integer olderMushrooms = logsByType.remove(ChatParser.MUSHROOMS);
+		if (olderMushrooms != null && olderMushrooms > 0)
+		{
+			mushrooms += olderMushrooms;
+			logs -= olderMushrooms;
+			days.values().forEach(DayStats::preserveMixedHarvests);
+		}
 		return this;
 	}
 

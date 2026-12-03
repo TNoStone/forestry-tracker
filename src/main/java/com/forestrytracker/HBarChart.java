@@ -23,6 +23,7 @@ class HBarChart extends JComponent
 	private static final int LABEL_W = 78;
 	private static final int VALUE_W = 34;
 	private static final int TITLE_H = 14;
+	private static final int MIN_BAR_W = 20;
 
 	private final String title;
 	private final Color color;
@@ -64,7 +65,7 @@ class HBarChart extends JComponent
 	private void updateSize()
 	{
 		int rows = Math.max(1, values.size());
-		int h = TITLE_H + rows * ROW_H + 4;
+		int h = titleHeight() + rows * ROW_H + 4;
 		setPreferredSize(new Dimension(180, h));
 		setMinimumSize(new Dimension(100, h));
 		setMaximumSize(new Dimension(Integer.MAX_VALUE, h));
@@ -83,13 +84,17 @@ class HBarChart extends JComponent
 			g2.setFont(getFont());
 			FontMetrics fm = g2.getFontMetrics();
 
-			g2.setColor(BarChart.TEXT);
-			g2.drawString(title, 2, fm.getAscent() + 1);
+			int titleHeight = titleHeight();
+			if (titleHeight > 0)
+			{
+				g2.setColor(BarChart.TEXT);
+				g2.drawString(title, 2, fm.getAscent() + 1);
+			}
 
 			if (values.isEmpty())
 			{
 				g2.setColor(BarChart.TEXT_MUTED);
-				g2.drawString("No data yet", 2, TITLE_H + fm.getAscent() + 1);
+				g2.drawString("No data yet", 2, titleHeight + fm.getAscent() + 1);
 				return;
 			}
 
@@ -99,14 +104,22 @@ class HBarChart extends JComponent
 				max = Math.max(max, v);
 			}
 			int barX = LABEL_W;
-			int barW = Math.max(10, getWidth() - LABEL_W - VALUE_W - 4);
+			int valueWidth = VALUE_W;
+			if (titleHeight == 0)
+			{
+				int widestLabel = labels.stream().mapToInt(fm::stringWidth).max().orElse(0) + 6;
+				valueWidth = values.stream().map(BarChart::format).mapToInt(fm::stringWidth).max().orElse(0) + 6;
+				int available = getWidth() - valueWidth - MIN_BAR_W - 4;
+				barX = Math.max(8, Math.min(widestLabel, available));
+			}
+			int barW = Math.max(10, getWidth() - barX - valueWidth - 4);
 
 			for (int i = 0; i < values.size(); i++)
 			{
-				int y = TITLE_H + i * ROW_H;
+				int y = titleHeight + i * ROW_H;
 				int textY = y + (ROW_H + fm.getAscent()) / 2 - 1;
 
-				String label = ellipsize(labels.get(i), fm, LABEL_W - 6);
+				String label = ellipsize(labels.get(i), fm, barX - 6);
 				g2.setColor(BarChart.TEXT_MUTED);
 				g2.drawString(label, 2, textY);
 
@@ -116,13 +129,18 @@ class HBarChart extends JComponent
 
 				String value = BarChart.format(values.get(i));
 				g2.setColor(BarChart.TEXT);
-				g2.drawString(value, getWidth() - VALUE_W + (VALUE_W - fm.stringWidth(value)) - 2, textY);
+				g2.drawString(value, getWidth() - fm.stringWidth(value) - 2, textY);
 			}
 		}
 		finally
 		{
 			g2.dispose();
 		}
+	}
+
+	private int titleHeight()
+	{
+		return title.isEmpty() ? 0 : TITLE_H;
 	}
 
 	private static String ellipsize(String s, FontMetrics fm, int maxWidth)

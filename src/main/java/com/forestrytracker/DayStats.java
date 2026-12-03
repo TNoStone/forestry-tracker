@@ -6,8 +6,16 @@ package com.forestrytracker;
 class DayStats
 {
 	int logs;
+	int mushrooms;
+	int mixedHarvests;
 	int bark;
 	int leaves;
 	int events;
 	long xp;
+
+	void preserveMixedHarvests()
+	{
+		mixedHarvests += logs;
+		logs = 0;
+	}
 }

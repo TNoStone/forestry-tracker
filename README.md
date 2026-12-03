@@ -16,6 +16,23 @@ with session and lifetime views and charts.
 
 ## What it shows
 
+The Logs total counts logs received from ordinary tree chops, including Nature offerings and Kandarin
+headgear bonuses. Matched Infernal axe burns and felling axe chops without a log appear below the
+log bars when recorded. Chopping totals are the same whether a log goes to inventory or the
+Forestry basket. Banking, buying, and using logs leave the chopping total unchanged. Quantities
+from Ents, which can award multiple noted logs per cut, remain unverified.
+
+At the Firemaking XP cap or on the chop that reaches it, the smoke fallback requires a fresh
+local smoke graphic, a recognized Infernal chop, and a charged Infernal axe. The Firemaking XP
+total reflects only the experience actually credited. The flat-XP case with animation `2876`
+and the event order on the axe's final charge remain unverified.
+
+Sulliuscep mushrooms appear separately in Session and Lifetime after a harvest. New chart entries
+track logs and mushrooms separately. Older chart points with unavailable mushroom counts appear
+under **Older logs and mushrooms**. Totals from before Infernal axe tracking may include burns.
+Older snapshots may also group regular logs or include earlier burns in the time charts if their
+details were unavailable.
+
 **Overlay** (top-left by default, appears once you start chopping or an event is seen):
 
 - Current / last event name, and time since the last event started
@@ -56,8 +73,12 @@ unless "New session after timeout" is turned off.
 - **Leaves** are counted one at a time from the kit pickup chat message ("Some [type] leaves fall
   to the ground and you place them into your Forestry kit."), since the client does not push forestry
   kit contents while the kit is closed.
-- **Logs** are counted from the "You get some ... logs." message, and **XP** from Woodcutting stat
-  changes.
+- **Logs** counts regular cut messages and bonus awards from Nature offerings and Kandarin
+  headgear. The Logs chart shows regular wood types and known bonus sources on the same scale.
+  When a log award and matching Firemaking XP accompany an infernal-axe chop, a line below the
+  chart shows the burned-log count and axe Firemaking XP. Burned logs are included in the total.
+  **XP** comes from Woodcutting stat changes and includes equipment bonuses. A felling axe with
+  rations can award XP without yielding a log.
 
 ## Known limitations
 

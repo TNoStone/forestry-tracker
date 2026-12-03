@@ -37,6 +37,7 @@ class BarChart extends JComponent
 	private String xStart = "";
 	private String xEnd = "";
 	private String emptyText = "No data yet";
+	private String tooltipNote;
 	private boolean partialLast;
 
 	BarChart(String title, Color color, int height)
@@ -68,6 +69,11 @@ class BarChart extends JComponent
 		emptyText = text;
 	}
 
+	void setTooltipNote(String note)
+	{
+		tooltipNote = note;
+	}
+
 	/** When true the last bar is drawn dimmed to show it is still accumulating. */
 	void setPartialLast(boolean partialLast)
 	{
@@ -88,7 +94,11 @@ class BarChart extends JComponent
 			return null;
 		}
 		String base = i < tooltips.length && tooltips[i] != null ? tooltips[i] : format(values[i]);
-		return partialLast && i == values.length - 1 ? base + " (in progress)" : base;
+		if (partialLast && i == values.length - 1)
+		{
+			base += " (in progress)";
+		}
+		return tooltipNote == null ? base : base + " · " + tooltipNote;
 	}
 
 	private int barAt(int x, Layout l)
