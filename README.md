@@ -16,17 +16,22 @@ with session and lifetime views and charts.
 
 ## What it shows
 
-The Logs total counts logs received from tracked chops, including Nature offerings and Kandarin
-headgear bonuses. Sulliuscep mushrooms also count. Matched Infernal axe burns and felling axe
-chops without a log appear below the log bars when recorded. Chopping totals are the same whether
-a log goes to inventory or the Forestry basket. Banking, buying, and using logs leave the chopping
-total unchanged. Older snapshots may group regular logs and include earlier burns in the time
-charts when details of those burns were unavailable.
+The Logs total counts logs received from ordinary tree chops, including Nature offerings and Kandarin
+headgear bonuses. Matched Infernal axe burns and felling axe chops without a log appear below the
+log bars when recorded. Chopping totals are the same whether a log goes to inventory or the
+Forestry basket. Banking, buying, and using logs leave the chopping total unchanged. Quantities
+from Ents, which can award multiple noted logs per cut, remain unverified.
 
 At the Firemaking XP cap or on the chop that reaches it, the smoke fallback requires a fresh
 local smoke graphic, a recognized Infernal chop, and a charged Infernal axe. The Firemaking XP
 total reflects only the experience actually credited. The flat-XP case with animation `2876`
 and the event order on the axe's final charge remain unverified.
+
+Sulliuscep mushrooms appear separately in Session and Lifetime after a harvest. New chart entries
+track logs and mushrooms separately. Older chart points with unavailable mushroom counts appear
+under **Older logs and mushrooms**. Totals from before Infernal axe tracking may include burns.
+Older snapshots may also group regular logs or include earlier burns in the time charts if their
+details were unavailable.
 
 **Overlay** (top-left by default, appears once you start chopping or an event is seen):
 

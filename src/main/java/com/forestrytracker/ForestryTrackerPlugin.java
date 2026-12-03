@@ -420,7 +420,12 @@ public class ForestryTrackerPlugin extends Plugin
 				s.endEvent();
 				log.debug("Forestry event ended: {} (player resumed chopping)", current);
 			}
-			if (bonusLog == null)
+			if (ChatParser.MUSHROOMS.equals(logType))
+			{
+				s.addMushroom();
+				lifetime.addMushroom(today);
+			}
+			else if (bonusLog == null)
 			{
 				TimeBucket bucket = s.addLogAward(logType);
 				DayStats day = lifetime.addLog(logType, today);

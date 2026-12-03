@@ -21,6 +21,8 @@ class LifetimeStats
 	private int eventsSeen;
 	private int logs;
 	@Getter
+	private int mushrooms;
+	@Getter
 	private int burnedLogs;
 	private int burnsExcludedFromLogs;
 	@Getter
@@ -72,6 +74,12 @@ class LifetimeStats
 	{
 		bonusLogs.merge(source, 1, Integer::sum);
 		incrementLogs(day);
+	}
+
+	void addMushroom(String day)
+	{
+		mushrooms++;
+		day(day).mushrooms++;
 	}
 
 	void recordBurnedAward(String type, DayStats day, long firemakingXp)
@@ -196,6 +204,13 @@ class LifetimeStats
 			});
 		}
 		days = sortedDays;
+		Integer olderMushrooms = logsByType.remove(ChatParser.MUSHROOMS);
+		if (olderMushrooms != null && olderMushrooms > 0)
+		{
+			mushrooms += olderMushrooms;
+			logs -= olderMushrooms;
+			days.values().forEach(DayStats::preserveMixedHarvests);
+		}
 		return this;
 	}
 

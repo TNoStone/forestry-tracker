@@ -23,6 +23,7 @@ class SessionState
 	Long lastBarkAward;
 	int eventsSeen;
 	int logsCut;
+	int mushrooms;
 	int burnedLogs;
 	int burnsExcludedFromLogs;
 	int fellingNoLogChops;

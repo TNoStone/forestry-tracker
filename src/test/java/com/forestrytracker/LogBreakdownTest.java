@@ -44,12 +44,12 @@ public class LogBreakdownTest
 	}
 
 	@Test
-	public void olderUntypedBurnsAreExcludedAndMushroomsRemain()
+	public void olderUntypedBurnsAreExcludedWithoutPickingAWoodType()
 	{
 		Map<String, Integer> rows = ForestryTrackerPanel.logBreakdown(
-			Map.of("Magic logs", 21, "Logs", 1, "Mushrooms", 3),
+			Map.of("Magic logs", 21, "Logs", 1),
 			source -> source == BonusLog.NATURE_OFFERINGS ? 4 : 1, 1);
-		assertEquals(Map.of("Regular logs", 21, "Mushrooms", 3,
+		assertEquals(Map.of("Regular logs", 21,
 			"Nature offerings bonus", 4, "Kandarin headgear bonus", 1), rows);
 	}
 

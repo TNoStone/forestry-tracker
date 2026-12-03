@@ -14,6 +14,8 @@ import java.util.regex.Pattern;
  */
 final class ChatParser
 {
+	static final String MUSHROOMS = "Mushrooms";
+
 	/**
 	 * Bark award message. The core Woodcutting plugin matches
 	 * "You've been awarded <col=..>N Anima-infused bark</col>."; this is slightly looser about the

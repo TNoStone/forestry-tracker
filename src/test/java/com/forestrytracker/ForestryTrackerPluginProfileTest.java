@@ -440,7 +440,9 @@ public class ForestryTrackerPluginProfileTest
 		assertEquals(1, plugin.getSession().getBonusLogs(BonusLog.NATURE_OFFERINGS));
 		assertEquals(1, plugin.getLifetime().getBonusLogs(BonusLog.NATURE_OFFERINGS));
 		plugin.onChatMessage(new ChatMessage(null, ChatMessageType.SPAM, "", "You get some mushrooms.", "", 0));
-		assertStats(502, 22);
+		assertStats(501, 21);
+		assertEquals(1, plugin.getSession().getMushrooms());
+		assertEquals(1, plugin.getLifetime().getMushrooms());
 	}
 
 	private void seedProfile(String profile, int lifetimeLogs, int sessionLogs)

@@ -66,6 +66,8 @@ public class ForestrySession
 	private int eventsSeen;
 	private int logsCut;
 	@Getter
+	private int mushrooms;
+	@Getter
 	private int burnedLogs;
 	private int burnsExcludedFromLogs;
 	@Getter
@@ -131,6 +133,7 @@ public class ForestrySession
 		this.lastBarkAward = toInstant(state.lastBarkAward);
 		this.eventsSeen = state.eventsSeen;
 		this.logsCut = state.logsCut;
+		this.mushrooms = state.mushrooms;
 		this.burnedLogs = state.burnedLogs;
 		this.burnsExcludedFromLogs = state.burnsExcludedFromLogs;
 		this.fellingNoLogChops = state.fellingNoLogChops;
@@ -186,6 +189,14 @@ public class ForestrySession
 				timeline.remove(0);
 			}
 		}
+		Integer olderMushrooms = logsByType.remove(ChatParser.MUSHROOMS);
+		if (olderMushrooms != null && olderMushrooms > 0)
+		{
+			mushrooms += olderMushrooms;
+			logsCut -= olderMushrooms;
+			// The snapshot knows the resource totals but has no mushroom count for each interval.
+			timeline.replaceAll(TimeBucket::withMixedHarvests);
+		}
 	}
 
 	/** Snapshot for persistence. An event in progress is recorded as if it had just ended. */
@@ -203,6 +214,7 @@ public class ForestrySession
 		state.lastBarkAward = toMillis(lastBarkAward);
 		state.eventsSeen = eventsSeen;
 		state.logsCut = logsCut;
+		state.mushrooms = mushrooms;
 		state.burnedLogs = burnedLogs;
 		state.burnsExcludedFromLogs = burnsExcludedFromLogs;
 		state.fellingNoLogChops = fellingNoLogChops;
@@ -408,6 +420,13 @@ public class ForestrySession
 	{
 		bonusLogs.merge(source, 1, Integer::sum);
 		incrementLogs();
+	}
+
+	void addMushroom()
+	{
+		mushrooms++;
+		bucket().mushrooms++;
+		touch();
 	}
 
 	void recordBurnedAward(String type, TimeBucket bucket, long firemakingXp)

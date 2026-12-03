@@ -1,5 +1,7 @@
 package com.forestrytracker;
 
+import java.awt.Color;
+import java.awt.event.MouseEvent;
 import org.junit.Test;
 import static org.junit.Assert.assertEquals;
 
@@ -27,5 +29,21 @@ public class BarChartTest
 	{
 		assertEquals("1m", BarChart.format(1_000_000));
 		assertEquals("2.5m", BarChart.format(2_500_000));
+	}
+
+	@Test
+	public void optionalHistoryNoteKeepsPerBarTooltips()
+	{
+		BarChart chart = new BarChart("Logs per day", Color.BLUE, 100);
+		chart.setSize(200, 100);
+		chart.setData(new double[]{7}, null, "", "");
+		MouseEvent hover = new MouseEvent(chart, MouseEvent.MOUSE_MOVED, 0, 0, 100, 50, 0, false);
+
+		chart.setTooltipNote("Historical points may include burned logs.");
+		assertEquals("7 · Historical points may include burned logs.", chart.getToolTipText(hover));
+
+		chart.setTooltipNote(null);
+		assertEquals("", chart.getToolTipText());
+		assertEquals("7", chart.getToolTipText(hover));
 	}
 }

@@ -126,6 +126,50 @@ public class SessionStateTest
 	}
 
 	@Test
+	public void olderMushroomsSplitOnceAndKeepTheirCombinedHistory()
+	{
+		Instant start = Instant.parse("2026-09-16T12:00:00Z");
+		Instant[] now = {start};
+		ForestrySession oldSession = new ForestrySession(() -> now[0]);
+		oldSession.addLog("Oak logs");
+		oldSession.addLog("Mushrooms");
+		LifetimeStats oldLifetime = new LifetimeStats();
+		oldLifetime.addLog("Oak logs", "2026-09-16");
+		oldLifetime.addLog("Mushrooms", "2026-09-16");
+
+		ForestrySession session = new ForestrySession(GSON.fromJson(GSON.toJson(oldSession.toState()), SessionState.class),
+			() -> now[0]);
+		LifetimeStats lifetime = GSON.fromJson(GSON.toJson(oldLifetime), LifetimeStats.class).normalize();
+		assertEquals(1, session.getLogsCut());
+		assertEquals(1, session.getMushrooms());
+		assertEquals(1, lifetime.getLogs());
+		assertEquals(1, lifetime.getMushrooms());
+		assertEquals(Map.of("Oak logs", 1), session.getLogsByType());
+		assertEquals(Map.of("Oak logs", 1), lifetime.getLogsByType());
+
+		now[0] = start.plus(Duration.ofMinutes(6));
+		session.addMushroom();
+		session.addLog("Magic logs");
+		lifetime.addMushroom(DAY);
+		lifetime.addLog("Magic logs", DAY);
+		session = new ForestrySession(GSON.fromJson(GSON.toJson(session.toState()), SessionState.class), () -> now[0]);
+		lifetime = GSON.fromJson(GSON.toJson(lifetime), LifetimeStats.class).normalize();
+		assertEquals(2, session.getLogsCut());
+		assertEquals(2, session.getMushrooms());
+		assertEquals(2, lifetime.getLogs());
+		assertEquals(2, lifetime.getMushrooms());
+
+		List<TimeBucket> timeline = session.getTimeline();
+		assertEquals(2, timeline.get(0).mixedHarvests);
+		assertEquals(0, timeline.get(0).logs);
+		assertEquals(1, timeline.get(timeline.size() - 1).logs);
+		assertEquals(1, timeline.get(timeline.size() - 1).mushrooms);
+		assertEquals(2, lifetime.getDays().get("2026-09-16").mixedHarvests);
+		assertEquals(1, lifetime.getDays().get(DAY).logs);
+		assertEquals(1, lifetime.getDays().get(DAY).mushrooms);
+	}
+
+	@Test
 	public void lifetimeStatsAccumulateAcrossMultipleDays()
 	{
 		LifetimeStats stats = new LifetimeStats();

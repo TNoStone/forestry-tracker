@@ -101,12 +101,15 @@ class ForestryTrackerPanel extends PluginPanel
 	private final HBarChart logsChart = new HBarChart("", LOGS_COLOR);
 	private final JLabel infernalSummary = logOutcomeLabel();
 	private final JLabel fellingSummary = logOutcomeLabel();
+	private final JLabel mushroomSummary = logOutcomeLabel();
 
 	private final CollapsibleSection chartsSection;
 	private final JPanel chartsTimeSeries = new JPanel();
 	private final BarChart barkPerEventChart = new BarChart("Bark per event", BARK_COLOR, CHART_HEIGHT);
 	private final HBarChart barkByEventTypeChart = new HBarChart("Bark by event type", BARK_COLOR);
 	private BarChart logsBucketChart;
+	private BarChart mushroomsBucketChart;
+	private BarChart olderHarvestsBucketChart;
 	private BarChart barkBucketChart;
 	private BarChart xpBucketChart;
 	private int bucketFactor = -1;
@@ -139,10 +142,13 @@ class ForestryTrackerPanel extends PluginPanel
 	private final HBarChart lifeLogsChart = new HBarChart("", LOGS_COLOR);
 	private final JLabel lifeInfernalSummary = logOutcomeLabel();
 	private final JLabel lifeFellingSummary = logOutcomeLabel();
+	private final JLabel lifeMushroomSummary = logOutcomeLabel();
 
 	private final CollapsibleSection lifeDaysSection;
 	private final BarChart lifeBarkPerDay = new BarChart("Bark per day", BARK_COLOR, CHART_HEIGHT);
 	private final BarChart lifeLogsPerDay = new BarChart("Logs per day", LOGS_COLOR, CHART_HEIGHT);
+	private final BarChart lifeMushroomsPerDay = new BarChart("Mushrooms per day", LOGS_COLOR, CHART_HEIGHT);
+	private final BarChart lifeOlderHarvestsPerDay = new BarChart("Older logs and mushrooms", LOGS_COLOR, CHART_HEIGHT);
 	private final BarChart lifeEventsPerDay = new BarChart("Events per day", EVENTS_COLOR, CHART_HEIGHT);
 
 	ForestryTrackerPanel(ForestryTrackerPlugin plugin)
@@ -189,7 +195,7 @@ class ForestryTrackerPanel extends PluginPanel
 		lifeLogsSection = new CollapsibleSection("Logs", ItemID.LOGS, itemManager, true);
 		lifeDaysSection = new CollapsibleSection("Last 14 days", null, null, true);
 
-		String logsHelp = "Includes received logs, log bonuses and Sulliuscep mushrooms. Axe burns and clean cuts add zero.";
+		String logsHelp = "Includes logs received from tracked chops and log bonuses. Axe burns and clean cuts add zero.";
 		logsTile.setToolTipText(logsHelp);
 		lifeLogsTile.setToolTipText(logsHelp);
 		String xpHelp = "Woodcutting XP includes equipment bonuses such as the Lumberjack outfit.";
@@ -298,6 +304,7 @@ class ForestryTrackerPanel extends PluginPanel
 		logsSection.getBody().add(infernalSummary);
 		logsSection.getBody().add(fellingSummary);
 		sessionTab.add(logsSection);
+		sessionTab.add(mushroomSummary);
 		sessionTab.add(Box.createVerticalStrut(6));
 
 		chartsTimeSeries.setLayout(new BoxLayout(chartsTimeSeries, BoxLayout.Y_AXIS));
@@ -370,11 +377,14 @@ class ForestryTrackerPanel extends PluginPanel
 		lifeLogsSection.getBody().add(lifeInfernalSummary);
 		lifeLogsSection.getBody().add(lifeFellingSummary);
 		lifetimeTab.add(lifeLogsSection);
+		lifetimeTab.add(lifeMushroomSummary);
 		lifetimeTab.add(Box.createVerticalStrut(6));
 
 		lifeDaysSection.getBody().add(lifeBarkPerDay);
 		lifeDaysSection.getBody().add(Box.createVerticalStrut(6));
 		lifeDaysSection.getBody().add(lifeLogsPerDay);
+		lifeDaysSection.getBody().add(lifeMushroomsPerDay);
+		lifeDaysSection.getBody().add(lifeOlderHarvestsPerDay);
 		lifeDaysSection.getBody().add(Box.createVerticalStrut(6));
 		lifeDaysSection.getBody().add(lifeEventsPerDay);
 		lifetimeTab.add(lifeDaysSection);
@@ -439,9 +449,13 @@ class ForestryTrackerPanel extends PluginPanel
 		int minutes = factor * 5;
 		chartsTimeSeries.removeAll();
 		logsBucketChart = new BarChart("Logs per " + minutes + " min", LOGS_COLOR, CHART_HEIGHT);
+		mushroomsBucketChart = new BarChart("Mushrooms per " + minutes + " min", LOGS_COLOR, CHART_HEIGHT);
+		olderHarvestsBucketChart = new BarChart("Older logs and mushrooms", LOGS_COLOR, CHART_HEIGHT);
 		barkBucketChart = new BarChart("Bark per " + minutes + " min", BARK_COLOR, CHART_HEIGHT);
 		xpBucketChart = new BarChart("XP per " + minutes + " min", XP_COLOR, CHART_HEIGHT);
 		chartsTimeSeries.add(logsBucketChart);
+		chartsTimeSeries.add(mushroomsBucketChart);
+		chartsTimeSeries.add(olderHarvestsBucketChart);
 		chartsTimeSeries.add(Box.createVerticalStrut(6));
 		chartsTimeSeries.add(barkBucketChart);
 		chartsTimeSeries.add(Box.createVerticalStrut(6));
@@ -477,8 +491,11 @@ class ForestryTrackerPanel extends PluginPanel
 			renderRecentEvents(List.of());
 			logsChart.setData(java.util.Collections.emptyMap());
 			renderLogTotals(logsSection, infernalSummary, fellingSummary, 0, 0, 0, 0);
+			renderMushroomTotal(mushroomSummary, 0);
 			ensureBucketCharts(1);
 			logsBucketChart.setData(new double[0], null, "0m", "0m");
+			mushroomsBucketChart.setVisible(false);
+			olderHarvestsBucketChart.setVisible(false);
 			barkBucketChart.setData(new double[0], null, "0m", "0m");
 			xpBucketChart.setData(new double[0], null, "0m", "0m");
 			barkPerEventChart.setData(new double[0], null, "", "");
@@ -525,6 +542,7 @@ class ForestryTrackerPanel extends PluginPanel
 		logsChart.setToolTipText(olderWoodTypesTooltip(session.getUnattributedBurns()));
 		renderLogTotals(logsSection, infernalSummary, fellingSummary, session.getLogsCut(), session.getBurnedLogs(),
 			session.getInfernalFiremakingXp(), session.getFellingNoLogChops());
+		renderMushroomTotal(mushroomSummary, session.getMushrooms());
 
 		renderCharts(session);
 		renderRates(session);
@@ -549,11 +567,15 @@ class ForestryTrackerPanel extends PluginPanel
 		}
 
 		double[] logs = new double[merged.size()];
+		double[] mushrooms = new double[merged.size()];
+		double[] olderHarvests = new double[merged.size()];
 		double[] bark = new double[merged.size()];
 		double[] xp = new double[merged.size()];
 		for (int i = 0; i < merged.size(); i++)
 		{
 			logs[i] = merged.get(i).logs;
+			mushrooms[i] = merged.get(i).mushrooms;
+			olderHarvests[i] = merged.get(i).mixedHarvests;
 			bark[i] = merged.get(i).bark;
 			xp[i] = merged.get(i).xp;
 		}
@@ -563,11 +585,16 @@ class ForestryTrackerPanel extends PluginPanel
 			: RelativeTime.elapsed(Duration.ofMillis(merged.get(merged.size() - 1).start - session.getStart().toEpochMilli()));
 
 		logsBucketChart.setData(logs, null, xStart, xEnd);
-		logsBucketChart.setToolTipText(olderLogTimelineTooltip(session.getUnattributedBurns()));
+		String olderHarvestsNote = olderLogTimelineTooltip(session.getUnattributedBurns());
+		logsBucketChart.setTooltipNote(olderHarvestsNote);
+		olderHarvestsBucketChart.setTooltipNote(olderHarvestsNote);
+		renderHarvestHistory(mushroomsBucketChart, mushrooms, xStart, xEnd);
+		renderHarvestHistory(olderHarvestsBucketChart, olderHarvests, xStart, xEnd);
 		barkBucketChart.setData(bark, null, xStart, xEnd);
 		xpBucketChart.setData(xp, null, xStart, xEnd);
 		// The newest slice is still filling while the session is active.
 		logsBucketChart.setPartialLast(session.isActive());
+		mushroomsBucketChart.setPartialLast(session.isActive());
 		barkBucketChart.setPartialLast(session.isActive());
 		xpBucketChart.setPartialLast(session.isActive());
 
@@ -639,10 +666,13 @@ class ForestryTrackerPanel extends PluginPanel
 		lifeLogsChart.setToolTipText(olderWoodTypesTooltip(life.getUnattributedBurns()));
 		renderLogTotals(lifeLogsSection, lifeInfernalSummary, lifeFellingSummary, life.getLogs(), life.getBurnedLogs(),
 			life.getInfernalFiremakingXp(), life.getFellingNoLogChops());
+		renderMushroomTotal(lifeMushroomSummary, life.getMushrooms());
 
 		LocalDate today = LocalDate.now();
 		double[] barkPerDay = new double[14];
 		double[] logsPerDay = new double[14];
+		double[] mushroomsPerDay = new double[14];
+		double[] olderHarvestsPerDay = new double[14];
 		double[] eventsPerDay = new double[14];
 		for (int i = 0; i < 14; i++)
 		{
@@ -650,13 +680,19 @@ class ForestryTrackerPanel extends PluginPanel
 			DayStats ds = life.getDays().get(day.toString());
 			barkPerDay[i] = ds == null ? 0 : ds.bark;
 			logsPerDay[i] = ds == null ? 0 : ds.logs;
+			mushroomsPerDay[i] = ds == null ? 0 : ds.mushrooms;
+			olderHarvestsPerDay[i] = ds == null ? 0 : ds.mixedHarvests;
 			eventsPerDay[i] = ds == null ? 0 : ds.events;
 		}
 		String xStart = DAY_LABEL.format(today.minusDays(13));
 		String xEnd = DAY_LABEL.format(today);
 		lifeBarkPerDay.setData(barkPerDay, null, xStart, xEnd);
 		lifeLogsPerDay.setData(logsPerDay, null, xStart, xEnd);
-		lifeLogsPerDay.setToolTipText(olderLogTimelineTooltip(life.getUnattributedBurns()));
+		String olderHarvestsNote = olderLogTimelineTooltip(life.getUnattributedBurns());
+		lifeLogsPerDay.setTooltipNote(olderHarvestsNote);
+		lifeOlderHarvestsPerDay.setTooltipNote(olderHarvestsNote);
+		renderHarvestHistory(lifeMushroomsPerDay, mushroomsPerDay, xStart, xEnd);
+		renderHarvestHistory(lifeOlderHarvestsPerDay, olderHarvestsPerDay, xStart, xEnd);
 		lifeEventsPerDay.setData(eventsPerDay, null, xStart, xEnd);
 	}
 
@@ -793,7 +829,6 @@ class ForestryTrackerPanel extends PluginPanel
 	{
 		Map<String, Integer> rows = new LinkedHashMap<>();
 		logsByType.forEach((type, count) -> rows.merge("Logs".equals(type) ? "Plain logs" : type, count, Integer::sum));
-		Integer mushrooms = rows.remove("Mushrooms");
 		if (unattributedBurns > 0 && !rows.isEmpty())
 		{
 			int remaining = Math.max(0, rows.values().stream().mapToInt(Integer::intValue).sum() - unattributedBurns);
@@ -801,10 +836,6 @@ class ForestryTrackerPanel extends PluginPanel
 			String label = rows.size() == 1 ? rows.keySet().iterator().next() : "Regular logs";
 			rows.clear();
 			rows.put(label, remaining);
-		}
-		if (mushrooms != null)
-		{
-			rows.put("Mushrooms", mushrooms);
 		}
 		for (BonusLog source : BonusLog.values())
 		{
@@ -829,6 +860,18 @@ class ForestryTrackerPanel extends PluginPanel
 		label.setBorder(BorderFactory.createEmptyBorder(4, 2, 0, 2));
 		label.setVisible(false);
 		return label;
+	}
+
+	private static void renderMushroomTotal(JLabel label, int count)
+	{
+		label.setText("Sulliuscep mushrooms · " + fmt(count));
+		label.setVisible(count > 0);
+	}
+
+	private static void renderHarvestHistory(BarChart chart, double[] values, String xStart, String xEnd)
+	{
+		chart.setVisible(java.util.Arrays.stream(values).anyMatch(value -> value > 0));
+		chart.setData(values, null, xStart, xEnd);
 	}
 
 	private static void renderLogTotals(CollapsibleSection section, JLabel infernal, JLabel felling, int logs,
