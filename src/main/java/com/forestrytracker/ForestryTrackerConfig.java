@@ -11,7 +11,6 @@ public interface ForestryTrackerConfig extends Config
 {
 	String GROUP = "forestrytracker";
 	String LIFETIME_BARK_KEY = "lifetimeBark";
-	String RESET_LIFETIME_KEY = "resetLifetimeBark";
 
 	@ConfigSection(
 		name = "Session",
@@ -26,13 +25,6 @@ public interface ForestryTrackerConfig extends Config
 		position = 1
 	)
 	String overlaySection = "overlay";
-
-	@ConfigSection(
-		name = "Lifetime",
-		description = "Persistent totals",
-		position = 2
-	)
-	String lifetimeSection = "lifetime";
 
 	@ConfigItem(
 		keyName = "statTimeout",
@@ -199,18 +191,6 @@ public interface ForestryTrackerConfig extends Config
 		position = 11
 	)
 	default boolean leavesBreakdown()
-	{
-		return false;
-	}
-
-	@ConfigItem(
-		keyName = RESET_LIFETIME_KEY,
-		name = "Reset lifetime bark",
-		description = "Tick to reset the lifetime bark total for the logged-in character to zero (unticks itself)",
-		section = lifetimeSection,
-		position = 0
-	)
-	default boolean resetLifetimeBark()
 	{
 		return false;
 	}

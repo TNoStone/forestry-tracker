@@ -25,6 +25,7 @@ import javax.swing.BoxLayout;
 import javax.swing.ImageIcon;
 import javax.swing.JButton;
 import javax.swing.JLabel;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JSeparator;
 import javax.swing.SwingConstants;
@@ -313,12 +314,9 @@ class ForestryTrackerPanel extends PluginPanel
 		sessionTab.add(ratesSection);
 		sessionTab.add(Box.createVerticalStrut(8));
 
-		JButton resetSession = new JButton("Reset session");
-		resetSession.setFocusable(false);
-		resetSession.setAlignmentX(LEFT_ALIGNMENT);
-		resetSession.setMaximumSize(new Dimension(Integer.MAX_VALUE, 30));
-		resetSession.addActionListener(e -> plugin.resetSession());
-		sessionTab.add(resetSession);
+		sessionTab.add(resetButton("Reset session", ForestryTrackerPlugin.ResetScope.SESSION,
+			"Clear this character's current session, including totals, breakdowns and recent events?",
+			"Lifetime stats will be kept."));
 	}
 
 	private void buildLifetimeTab()
@@ -364,12 +362,25 @@ class ForestryTrackerPanel extends PluginPanel
 		lifetimeTab.add(lifeDaysSection);
 		lifetimeTab.add(Box.createVerticalStrut(8));
 
-		JButton resetLifetime = new JButton("Reset lifetime stats");
-		resetLifetime.setFocusable(false);
-		resetLifetime.setAlignmentX(LEFT_ALIGNMENT);
-		resetLifetime.setMaximumSize(new Dimension(Integer.MAX_VALUE, 30));
-		resetLifetime.addActionListener(e -> plugin.resetLifetime());
-		lifetimeTab.add(resetLifetime);
+		lifetimeTab.add(resetButton("Reset lifetime", ForestryTrackerPlugin.ResetScope.LIFETIME,
+			"Clear this character's lifetime bark, events, logs, leaves and Woodcutting XP?",
+			"All lifetime breakdowns and daily history will be cleared.",
+			"Your current session will be kept."));
+	}
+
+	private JButton resetButton(String label, ForestryTrackerPlugin.ResetScope scope, String... message)
+	{
+		JButton button = new JButton(label);
+		button.setFocusable(false);
+		button.setAlignmentX(LEFT_ALIGNMENT);
+		button.setMaximumSize(new Dimension(Integer.MAX_VALUE, 30));
+		button.addActionListener(e -> plugin.requestReset(scope, () ->
+		{
+			Object[] options = {"Cancel", label};
+			return JOptionPane.showOptionDialog(this, message, label,
+				JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[0]) == 1;
+		}));
+		return button;
 	}
 
 	private JPanel buildLastEventCard()
