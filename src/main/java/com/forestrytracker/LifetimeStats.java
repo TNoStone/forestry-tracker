@@ -29,6 +29,31 @@ class LifetimeStats
 	private Map<String, Integer> logsByType = new LinkedHashMap<>();
 	private Map<String, DayStats> days = new TreeMap<>();
 
+	private Map<RareReward, RewardCounts> rareRewards = new EnumMap<>(RareReward.class);
+	private final transient Map<RareReward, Integer> lastRollTick = new EnumMap<>(RareReward.class);
+	private final transient Map<RareReward, Integer> lastDropTick = new EnumMap<>(RareReward.class);
+
+	synchronized RewardCounts rewardCounts(RareReward reward)
+	{
+		return rareRewards.getOrDefault(reward, RewardCounts.EMPTY);
+	}
+
+	synchronized boolean recordReward(RareReward reward, boolean roll, boolean drop, int tick, String day)
+	{
+		boolean newRoll = roll && !Integer.valueOf(tick).equals(lastRollTick.put(reward, tick));
+		boolean newDrop = drop && !Integer.valueOf(tick).equals(lastDropTick.put(reward, tick));
+		if (!newRoll && !newDrop)
+		{
+			return false;
+		}
+		RewardCounts before = rewardCounts(reward);
+		int rollCount = newRoll ? 1 : 0;
+		rareRewards.put(reward, new RewardCounts(before.firstObserved == null ? day : before.firstObserved,
+			before.attempts + rollCount, before.drops + (newDrop ? 1 : 0),
+			Integer.valueOf(tick).equals(lastDropTick.get(reward)) ? 0 : before.dry + rollCount));
+		return true;
+	}
+
 	void addBark(int amount, ForestryEvent event, String day)
 	{
 		bark += amount;
@@ -129,6 +154,18 @@ class LifetimeStats
 	/** Gson may leave maps as plain HashMaps or null; normalise after deserialization. */
 	LifetimeStats normalize()
 	{
+		Map<RareReward, RewardCounts> normalized = new EnumMap<>(RareReward.class);
+		if (rareRewards != null)
+		{
+			rareRewards.forEach((k, v) ->
+			{
+				if (k != null && v != null)
+				{
+					normalized.put(k, v);
+				}
+			});
+		}
+		rareRewards = normalized;
 		eventCounts = copy(eventCounts, ForestryEvent.class);
 		barkByEvent = copy(barkByEvent, ForestryEvent.class);
 		leaves = copy(leaves, LeafType.class);

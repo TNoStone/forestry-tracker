@@ -114,6 +114,12 @@ class CollapsibleSection extends JPanel
 		countLabel.setText(text);
 	}
 
+	void setCountTooltip(String tooltip)
+	{
+		countLabel.setToolTipText(tooltip);
+		countLabel.getAccessibleContext().setAccessibleName(tooltip);
+	}
+
 	boolean isExpanded()
 	{
 		return expanded;
