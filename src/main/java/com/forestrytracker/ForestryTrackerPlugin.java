@@ -24,20 +24,32 @@ import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
+import net.runelite.api.NPC;
 import net.runelite.api.Skill;
+import net.runelite.api.WorldType;
+import net.runelite.api.WorldView;
+import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.GameObjectDespawned;
 import net.runelite.api.events.GameObjectSpawned;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
+import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.api.events.NpcDespawned;
 import net.runelite.api.events.NpcSpawned;
 import net.runelite.api.events.StatChanged;
+import net.runelite.api.gameval.ItemID;
+import net.runelite.api.gameval.NpcID;
+import net.runelite.api.gameval.ObjectID;
 import net.runelite.client.config.ConfigManager;
+import net.runelite.client.config.RuneScapeProfileType;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.events.RuneScapeProfileChanged;
+import net.runelite.client.events.ServerNpcLoot;
 import net.runelite.client.game.ItemManager;
+import net.runelite.client.game.ItemStack;
+import net.runelite.client.game.LootManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.ui.ClientToolbar;
@@ -101,11 +113,16 @@ public class ForestryTrackerPlugin extends Plugin
 
 	/** Cross-message chat state (Leprechaun's Luck pending flag). */
 	private final ChatState chatState = new ChatState();
+	private final PheasantEggRolls pheasantEggRolls = new PheasantEggRolls();
 
 	/** Minimum spacing between requests for RuneLite to write the profile to disk. */
 	private static final Duration FLUSH_INTERVAL = Duration.ofSeconds(60);
 	private boolean flushWanted;
 	private Instant lastFlush = Instant.EPOCH;
+
+	// Initialize the publisher for server NPC loot even when the Loot Tracker panel is disabled.
+	@Inject
+	private LootManager lootManager;
 
 	private ForestryProfileStore profileStore;
 	private ScheduledExecutorService executor;
@@ -221,6 +238,7 @@ public class ForestryTrackerPlugin extends Plugin
 		{
 			return;
 		}
+		finishEggTick(true);
 		lifetime = new LifetimeStats();
 		markDirty();
 		savePersisted();
@@ -257,13 +275,20 @@ public class ForestryTrackerPlugin extends Plugin
 		{
 			return;
 		}
-		switch (event.getGameState())
+		GameState state = event.getGameState();
+		if (state == GameState.LOGIN_SCREEN || state == GameState.HOPPING || state == GameState.LOADING)
+		{
+			finishEggTick(true);
+		}
+		switch (state)
 		{
 			case LOGGED_IN:
 				// A scene load can finish without RuneLite changing the profile key.
 				switchProfile(profileStore.activeProfile());
 				break;
 			case LOGIN_SCREEN:
+				pheasantEggRolls.reset();
+				// fallthrough
 			case HOPPING:
 				savePersisted();
 				// The next StatChanged after login is only a baseline, not a gain.
@@ -271,6 +296,7 @@ public class ForestryTrackerPlugin extends Plugin
 				chatState.reset();
 				// fallthrough
 			case LOADING:
+				pheasantEggRolls.leaveScene(client.getTickCount());
 				// Entities are re-spawned after a scene load; if the current event's entities don't come back
 				// within a tick it is over.
 				if (session != null && session.getCurrentEvent() != null)
@@ -290,7 +316,25 @@ public class ForestryTrackerPlugin extends Plugin
 	@Subscribe
 	public synchronized void onChatMessage(ChatMessage event)
 	{
-		if (readyToTrack() && handleChatMessage(event.getType(), event.getMessage(), this::activeSession,
+		if (!readyToTrack())
+		{
+			return;
+		}
+		ChatMessageType type = event.getType();
+		if (type == ChatMessageType.GAMEMESSAGE || type == ChatMessageType.SPAM)
+		{
+			String message = ChatParser.stripFormatting(event.getMessage());
+			if (canRecordRareRewards())
+			{
+				pheasantEggRolls.observeChat(message, client.getWorld(), client.getTickCount());
+			}
+			RareReward gift = type == ChatMessageType.GAMEMESSAGE ? RareReward.gift(message) : null;
+			if (gift != null)
+			{
+				recordReward(gift, true, false);
+			}
+		}
+		if (handleChatMessage(event.getType(), event.getMessage(), this::activeSession,
 			liveEntities, lifetime, today(), chatState))
 		{
 			markDirty();
@@ -403,6 +447,118 @@ public class ForestryTrackerPlugin extends Plugin
 	}
 
 	@Subscribe
+	public synchronized void onServerNpcLoot(ServerNpcLoot event)
+	{
+		int npc = event.getComposition().getId();
+		boolean pheasantHandIn = false;
+		for (ItemStack stack : event.getItems())
+		{
+			RareReward reward = RareReward.loot(npc, stack.getId());
+			if (stack.getQuantity() <= 0)
+			{
+				continue;
+			}
+			if (reward != null && readyToTrack() && canRecordRareRewards())
+			{
+				if (reward == RareReward.EGG)
+				{
+					pheasantEggRolls.observeDrop(client.getTickCount());
+				}
+				else
+				{
+					recordReward(reward, true, true, client.getTickCount());
+				}
+			}
+			if (npc == NpcID.GATHERING_EVENT_PHEASANT_FORESTER && stack.getId() == ItemID.FORESTRY_CURRENCY)
+			{
+				pheasantHandIn = true;
+			}
+		}
+		if (pheasantHandIn && readyToTrack() && canRecordRareRewards())
+		{
+			pheasantEggRolls.observeHandIn(client.getWorld(), client.getTickCount());
+		}
+	}
+
+	private void recordReward(RareReward reward, boolean roll, boolean drop)
+	{
+		if (canRecordRareRewards())
+		{
+			recordReward(reward, roll, drop, client.getTickCount());
+		}
+	}
+
+	private boolean canRecordRareRewards()
+	{
+		return RuneScapeProfileType.getCurrent(client) == RuneScapeProfileType.STANDARD
+			&& !client.getWorldType().contains(WorldType.TOURNAMENT_WORLD)
+			&& !client.getWorldType().contains(WorldType.LAST_MAN_STANDING);
+	}
+
+	private void recordReward(RareReward reward, boolean roll, boolean drop, int tick)
+	{
+		if (lifetime.recordReward(reward, roll, drop, tick, today()))
+		{
+			markDirty();
+			refreshPanel();
+		}
+	}
+
+	private void finishEggTick(boolean leavingScene)
+	{
+		if (loadedProfile != null)
+		{
+			pheasantEggRolls.finishTick(client.getTickCount(), leavingScene,
+				(tick, roll, drop) -> recordReward(RareReward.EGG, roll, drop, tick));
+		}
+	}
+
+	// Observe the player's target. Only subsequent server chat or loot can change the estimate.
+	@Subscribe(priority = -1)
+	public synchronized void onMenuOptionClicked(MenuOptionClicked event)
+	{
+		if (event.isConsumed() || client.getGameState() != GameState.LOGGED_IN || !hasLoadedProfile())
+		{
+			return;
+		}
+		switch (event.getMenuAction())
+		{
+			case GAME_OBJECT_FIRST_OPTION:
+			case GAME_OBJECT_SECOND_OPTION:
+			case GAME_OBJECT_THIRD_OPTION:
+			case GAME_OBJECT_FOURTH_OPTION:
+			case GAME_OBJECT_FIFTH_OPTION:
+				int id = event.getId();
+				if ((id == ObjectID.GATHERING_EVENT_PHEASANT_NEST01 || id == ObjectID.GATHERING_EVENT_PHEASANT_NEST02)
+					&& "Retrieve-egg".equalsIgnoreCase(event.getMenuOption()))
+				{
+					int viewId = event.getMenuEntry().getWorldViewId();
+					WorldView view = viewId == -1 ? client.getTopLevelWorldView() : client.getWorldView(viewId);
+					if (view != null)
+					{
+						WorldPoint tile = WorldPoint.fromScene(view, event.getParam0(), event.getParam1(), view.getPlane());
+						pheasantEggRolls.observeNestClick(client.getWorld(), view.getId(), tile, client.getTickCount());
+					}
+				}
+				break;
+			case NPC_FIRST_OPTION:
+			case NPC_SECOND_OPTION:
+			case NPC_THIRD_OPTION:
+			case NPC_FOURTH_OPTION:
+			case NPC_FIFTH_OPTION:
+			case WIDGET_TARGET_ON_NPC:
+				NPC npc = event.getMenuEntry().getNpc();
+				if (npc != null && npc.getId() == NpcID.GATHERING_EVENT_PHEASANT_FORESTER)
+				{
+					pheasantEggRolls.observeForesterClick(client.getWorld(), npc, client.getTickCount());
+				}
+				break;
+			default:
+				break;
+		}
+	}
+
+	@Subscribe
 	public synchronized void onStatChanged(StatChanged event)
 	{
 		if (event.getSkill() != Skill.WOODCUTTING || !readyToTrack())
@@ -430,22 +586,32 @@ public class ForestryTrackerPlugin extends Plugin
 	}
 
 	@Subscribe
-	public void onNpcSpawned(NpcSpawned event)
+	public synchronized void onNpcSpawned(NpcSpawned event)
 	{
-		ForestryEvent forestryEvent = ForestryEvent.fromNpcId(event.getNpc().getId());
+		NPC npc = event.getNpc();
+		if (npc.getId() == NpcID.GATHERING_EVENT_PHEASANT_FORESTER && readyToTrack())
+		{
+			pheasantEggRolls.observeForester(client.getWorld(), npc, client.getTickCount());
+		}
+		ForestryEvent forestryEvent = ForestryEvent.fromNpcId(npc.getId());
 		if (forestryEvent != null)
 		{
-			entitySpawned(forestryEvent, event.getNpc());
+			entitySpawned(forestryEvent, npc);
 		}
 	}
 
 	@Subscribe
-	public void onNpcDespawned(NpcDespawned event)
+	public synchronized void onNpcDespawned(NpcDespawned event)
 	{
-		ForestryEvent forestryEvent = ForestryEvent.fromNpcId(event.getNpc().getId());
+		NPC npc = event.getNpc();
+		if (npc.getId() == NpcID.GATHERING_EVENT_PHEASANT_FORESTER && client.getGameState() == GameState.LOGGED_IN)
+		{
+			pheasantEggRolls.observeDespawn(npc);
+		}
+		ForestryEvent forestryEvent = ForestryEvent.fromNpcId(npc.getId());
 		if (forestryEvent != null)
 		{
-			entityDespawned(forestryEvent, event.getNpc());
+			entityDespawned(forestryEvent, npc);
 		}
 	}
 
@@ -469,13 +635,15 @@ public class ForestryTrackerPlugin extends Plugin
 		}
 	}
 
-	@Subscribe
+	// LootManager may emit a Forester payout or golden egg during its GameTick callback.
+	@Subscribe(priority = -1)
 	public synchronized void onGameTick(GameTick tick)
 	{
 		if (!readyToTrack())
 		{
 			return;
 		}
+		finishEggTick(false);
 		// Events whose entities all despawned last tick and did not come back are over.
 		if (!pendingEnd.isEmpty())
 		{
@@ -656,6 +824,7 @@ public class ForestryTrackerPlugin extends Plugin
 			return;
 		}
 
+		finishEggTick(true);
 		savePersisted();
 		loadedProfile = null;
 		session = null;
@@ -663,6 +832,7 @@ public class ForestryTrackerPlugin extends Plugin
 		clearLiveEntities();
 		lastWcXp = -1;
 		chatState.reset();
+		pheasantEggRolls.reset();
 
 		if (profile != null)
 		{

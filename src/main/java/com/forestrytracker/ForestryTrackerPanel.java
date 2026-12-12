@@ -5,6 +5,10 @@ import java.awt.Color;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.Insets;
+import java.awt.LinearGradientPaint;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
@@ -118,6 +122,7 @@ class ForestryTrackerPanel extends PluginPanel
 
 	// --- lifetime tab --------------------------------------------------------------------------------------------
 
+	private final Map<RareReward, RewardSection> rewardSections = new EnumMap<>(RareReward.class);
 	private final StatTile lifeBarkTile = new StatTile("Lifetime bark");
 	private final StatTile lifeEventsTile = new StatTile("Events seen");
 	private final StatTile lifeLogsTile = new StatTile("Logs cut");
@@ -347,6 +352,14 @@ class ForestryTrackerPanel extends PluginPanel
 		lifeLeavesSection.getBody().add(lifeLeavesEmpty);
 		lifetimeTab.add(lifeLeavesSection);
 		lifetimeTab.add(Box.createVerticalStrut(6));
+
+		for (RareReward reward : RareReward.values())
+		{
+			RewardSection section = new RewardSection(reward);
+			rewardSections.put(reward, section);
+			lifetimeTab.add(section);
+			lifetimeTab.add(Box.createVerticalStrut(6));
+		}
 
 		lifeEventsSection.getBody().add(lifeEventTable.panel);
 		lifetimeTab.add(lifeEventsSection);
@@ -603,6 +616,7 @@ class ForestryTrackerPanel extends PluginPanel
 	{
 		LifetimeStats life = plugin.getLifetime();
 
+		rewardSections.forEach((reward, section) -> section.render(life.rewardCounts(reward)));
 		lifeBarkTile.setValue(fmt(life.getBark()));
 		lifeEventsTile.setValue(fmt(life.getEventsSeen()));
 		lifeLogsTile.setValue(fmt(life.getLogs()));
@@ -751,16 +765,181 @@ class ForestryTrackerPanel extends PluginPanel
 		return row;
 	}
 
+	static final class RewardSection extends CollapsibleSection
+	{
+		private final RareReward reward;
+		private final JLabel attempts = smallValueLabel();
+		private final JLabel oddsLabel = new JLabel();
+		private final JLabel oddsValue = smallValueLabel();
+		private final JPanel oddsRow = plainRow(oddsLabel, oddsValue);
+		private final RewardLuckBar luckBar = new RewardLuckBar();
+		private final JButton detailsButton = new JButton("▸ Drop breakdown");
+		private final JPanel details = new JPanel();
+		private final JLabel fewerLabel = new JLabel();
+		private final JLabel exactLabel = new JLabel();
+		private final JLabel moreLabel = new JLabel();
+		private final JLabel fewerValue = smallValueLabel();
+		private final JLabel exactValue = smallValueLabel();
+		private final JLabel moreValue = smallValueLabel();
+		private RewardCounts shown;
+
+		RewardSection(RareReward reward)
+		{
+			super(reward.label, null, null, false);
+			this.reward = reward;
+			JLabel attemptsLabel = new JLabel(reward == RareReward.EGG ? "Estimated rolls" : "Qualifying endings");
+			JPanel attemptsRow = plainRow(attemptsLabel, attempts);
+			attemptsRow.setToolTipText(reward.rateLabel);
+			attemptsLabel.setToolTipText(reward.rateLabel);
+			attempts.setToolTipText(reward.rateLabel);
+			getBody().add(attemptsRow);
+			getBody().add(oddsRow);
+			getBody().add(luckBar);
+
+			detailsButton.setFont(FontManager.getRunescapeSmallFont());
+			detailsButton.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+			detailsButton.setContentAreaFilled(false);
+			detailsButton.setMargin(new Insets(0, 0, 0, 0));
+			detailsButton.setHorizontalAlignment(SwingConstants.LEFT);
+			detailsButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+			detailsButton.setAlignmentX(LEFT_ALIGNMENT);
+			detailsButton.addActionListener(e -> setDetailsVisible(!details.isVisible()));
+
+			details.setLayout(new BoxLayout(details, BoxLayout.Y_AXIS));
+			details.setOpaque(false);
+			details.setAlignmentX(LEFT_ALIGNMENT);
+			details.add(plainRow(fewerLabel, fewerValue));
+			details.add(plainRow(exactLabel, exactValue));
+			details.add(plainRow(moreLabel, moreValue));
+			setDetailsVisible(false);
+			getBody().add(detailsButton);
+			getBody().add(details);
+		}
+
+		void render(RewardCounts counts)
+		{
+			if (counts == shown)
+			{
+				return;
+			}
+			shown = counts;
+			String dropNumber = fmt(counts.drops);
+			String dropCount = dropNumber + (counts.drops == 1 ? " drop" : " drops");
+			setCount(counts.drops > 0 ? "✓ " + dropNumber : dropNumber);
+			setCountTooltip(dropCount + " observed by Forestry Tracker");
+			attempts.setText(fmt(counts.attempts));
+
+			RewardOdds odds = RewardOdds.calculate(counts.attempts, counts.drops, reward.rollDenominator);
+			oddsRow.setVisible(odds != null);
+			luckBar.setVisible(odds != null);
+			boolean showBreakdown = odds != null && counts.drops > 0;
+			detailsButton.setVisible(showBreakdown);
+			if (!showBreakdown)
+			{
+				setDetailsVisible(false);
+			}
+			if (odds == null)
+			{
+				return;
+			}
+			oddsLabel.setText(odds.isLucky() ? "Chance of being this lucky" : "Chance of going this dry");
+			String tooltip = (odds.isLucky() ? "At least " : "At most ") + dropCount + " over "
+				+ fmt(counts.attempts) + (reward == RareReward.EGG ? " estimated rolls." : " qualifying endings.");
+			oddsRow.setToolTipText(tooltip);
+			oddsLabel.setToolTipText(tooltip);
+			oddsValue.setToolTipText(tooltip);
+			oddsValue.setText(percent(odds.tailProbability()));
+			luckBar.setPosition(odds.barPosition());
+
+			if (showBreakdown)
+			{
+				fewerLabel.setText("Fewer than " + dropCount);
+				exactLabel.setText("Exactly " + dropCount);
+				moreLabel.setText("More than " + dropCount);
+				fewerValue.setText(percent(odds.fewer));
+				exactValue.setText(percent(odds.exact));
+				moreValue.setText(counts.drops == counts.attempts ? "0%" : percent(odds.more));
+			}
+		}
+
+		private void setDetailsVisible(boolean visible)
+		{
+			details.setVisible(visible);
+			detailsButton.setText((visible ? "▾" : "▸") + " Drop breakdown");
+		}
+
+		private static String percent(double chance)
+		{
+			if (chance > 0.9999)
+			{
+				return ">99.99%";
+			}
+			if (chance < 0.0001)
+			{
+				return "<0.01%";
+			}
+			return String.format("%.2f%%", chance * 100);
+		}
+	}
+
+	private static final class RewardLuckBar extends JPanel
+	{
+		private static final Color[] COLORS = {
+			new Color(0xb6, 0x5c, 0x5e), new Color(0xb2, 0x98, 0x68), new Color(0x68, 0xa2, 0x7b)
+		};
+		private static final float[] STOPS = {0, 0.5f, 1};
+		private double position;
+
+		RewardLuckBar()
+		{
+			setOpaque(false);
+			setAlignmentX(LEFT_ALIGNMENT);
+			setPreferredSize(new Dimension(1, 8));
+			setMaximumSize(new Dimension(Integer.MAX_VALUE, 8));
+			setToolTipText("How your drop count compares at the same number of attempts, from dry to lucky.");
+		}
+
+		void setPosition(double position)
+		{
+			this.position = position;
+			repaint();
+		}
+
+		@Override
+		protected void paintComponent(Graphics graphics)
+		{
+			super.paintComponent(graphics);
+			int width = getWidth();
+			if (width < 3)
+			{
+				return;
+			}
+			Graphics2D g = (Graphics2D) graphics.create();
+			g.setPaint(new LinearGradientPaint(0, 0, width, 0, STOPS, COLORS));
+			g.fillRect(0, 2, width, 4);
+			int marker = (int) Math.round(position * (width - 3));
+			g.setColor(ColorScheme.DARKER_GRAY_COLOR);
+			g.fillRect(marker, 0, 3, 8);
+			g.setColor(Color.WHITE);
+			g.fillRect(marker + 1, 0, 1, 8);
+			g.dispose();
+		}
+	}
+
 	private static JPanel plainRow(String label, JLabel value)
+	{
+		return plainRow(new JLabel(label), value);
+	}
+
+	private static JPanel plainRow(JLabel label, JLabel value)
 	{
 		JPanel row = new JPanel(new BorderLayout());
 		row.setOpaque(false);
 		row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 18));
 		row.setAlignmentX(LEFT_ALIGNMENT);
-		JLabel l = new JLabel(label);
-		l.setFont(FontManager.getRunescapeSmallFont());
-		l.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
-		row.add(l, BorderLayout.WEST);
+		label.setFont(FontManager.getRunescapeSmallFont());
+		label.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+		row.add(label, BorderLayout.WEST);
 		row.add(value, BorderLayout.EAST);
 		return row;
 	}
