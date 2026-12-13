@@ -26,7 +26,9 @@ public class ForestryTrackerPluginProfileTest
 	private static final String FIRST_PROFILE = "first";
 	private static final String SECOND_PROFILE = "second";
 	private static final String LIFETIME_KEY = "lifetime";
+	private static final String LEGACY_BARK_KEY = "lifetimeBark";
 	private static final String SESSION_KEY = "session";
+	private static final int LEGACY_BARK = 137;
 	private static final String LOG_MESSAGE = "You get some willow logs.";
 
 	private final Gson gson = new Gson();
@@ -187,6 +189,106 @@ public class ForestryTrackerPluginProfileTest
 		assertEquals(5, savedSession(SECOND_PROFILE).logsCut);
 	}
 
+	@Test
+	public void legacyOnlyProfileSavesLifetimeBarkDuringLoad()
+	{
+		seedLegacyOnlyProfile();
+		Map<String, String> secondProfile = Map.copyOf(store.snapshots.get(SECOND_PROFILE));
+
+		plugin.startTracking();
+
+		assertEquals(LEGACY_BARK, plugin.getLifetime().getBark());
+		assertEquals(LEGACY_BARK, savedLifetime(FIRST_PROFILE).getBark());
+		assertEquals(0, savedLifetime(FIRST_PROFILE).getEventsSeen());
+		assertEquals(0, savedLifetime(FIRST_PROFILE).getDays().size());
+		assertNull(store.read(FIRST_PROFILE, LEGACY_BARK_KEY));
+		assertNull(store.read(FIRST_PROFILE, SESSION_KEY));
+		assertEquals(secondProfile, store.snapshots.get(SECOND_PROFILE));
+	}
+
+	@Test
+	public void failedReplacementWritePreservesLegacyBarkForTheNextLoad()
+	{
+		seedLegacyOnlyProfile();
+		store.failLifetimeWrite = true;
+
+		plugin.startTracking();
+
+		assertEquals(LEGACY_BARK, plugin.getLifetime().getBark());
+		assertEquals(Integer.toString(LEGACY_BARK), store.read(FIRST_PROFILE, LEGACY_BARK_KEY));
+		assertNull(store.read(FIRST_PROFILE, LIFETIME_KEY));
+		plugin.stopTracking();
+		store.failLifetimeWrite = false;
+
+		plugin.startTracking();
+
+		assertEquals(LEGACY_BARK, savedLifetime(FIRST_PROFILE).getBark());
+		assertNull(store.read(FIRST_PROFILE, LEGACY_BARK_KEY));
+	}
+
+	@Test
+	public void reloadAfterInterruptedCleanupKeepsTheSavedTotal()
+	{
+		seedLegacyOnlyProfile();
+		store.failLegacyRemove = true;
+
+		plugin.startTracking();
+
+		assertEquals(LEGACY_BARK, savedLifetime(FIRST_PROFILE).getBark());
+		assertEquals(Integer.toString(LEGACY_BARK), store.read(FIRST_PROFILE, LEGACY_BARK_KEY));
+		String saved = store.read(FIRST_PROFILE, LIFETIME_KEY);
+		plugin.stopTracking();
+		store.failLegacyRemove = false;
+
+		plugin.startTracking();
+
+		assertEquals(LEGACY_BARK, plugin.getLifetime().getBark());
+		assertEquals(saved, store.read(FIRST_PROFILE, LIFETIME_KEY));
+		assertNull(store.read(FIRST_PROFILE, LEGACY_BARK_KEY));
+		assertEquals(2, store.writes);
+	}
+
+	@Test
+	public void repeatedLoadsAfterMigrationKeepOneTotalAndMakeNoFurtherWrites()
+	{
+		seedLegacyOnlyProfile();
+		plugin.startTracking();
+		String saved = store.read(FIRST_PROFILE, LIFETIME_KEY);
+
+		for (int i = 0; i < 2; i++)
+		{
+			plugin.stopTracking();
+			plugin.startTracking();
+
+			assertEquals(LEGACY_BARK, plugin.getLifetime().getBark());
+			assertEquals(saved, store.read(FIRST_PROFILE, LIFETIME_KEY));
+			assertNull(store.read(FIRST_PROFILE, LEGACY_BARK_KEY));
+		}
+		assertEquals(2, store.writes);
+	}
+
+	@Test
+	public void existingZeroBarkSnapshotTakesPrecedenceOverStaleLegacyBark()
+	{
+		store.snapshots.get(FIRST_PROFILE).put(LEGACY_BARK_KEY, Integer.toString(LEGACY_BARK));
+		String saved = store.read(FIRST_PROFILE, LIFETIME_KEY);
+		gameState = GameState.LOGGED_IN;
+
+		plugin.startTracking();
+
+		assertEquals(0, plugin.getLifetime().getBark());
+		assertStats(500, 20);
+		assertEquals(saved, store.read(FIRST_PROFILE, LIFETIME_KEY));
+		assertNull(store.read(FIRST_PROFILE, LEGACY_BARK_KEY));
+		assertEquals(1, store.writes);
+	}
+
+	private void seedLegacyOnlyProfile()
+	{
+		store.snapshots.put(FIRST_PROFILE, new HashMap<>(Map.of(LEGACY_BARK_KEY, Integer.toString(LEGACY_BARK))));
+		gameState = GameState.LOGGED_IN;
+	}
+
 	private void seedProfile(String profile, int lifetimeLogs, int sessionLogs)
 	{
 		LifetimeStats lifetime = new LifetimeStats();
@@ -249,6 +351,8 @@ public class ForestryTrackerPluginProfileTest
 		final Map<String, Map<String, String>> snapshots = new HashMap<>();
 		String activeProfile = FIRST_PROFILE;
 		int writes;
+		boolean failLifetimeWrite;
+		boolean failLegacyRemove;
 
 		@Override
 		public String activeProfile()
@@ -272,6 +376,10 @@ public class ForestryTrackerPluginProfileTest
 		@Override
 		public void write(String profile, String key, String value)
 		{
+			if (failLifetimeWrite && LIFETIME_KEY.equals(key))
+			{
+				throw new IllegalStateException("Fixture lifetime write failed");
+			}
 			snapshots.computeIfAbsent(profile, ignored -> new HashMap<>()).put(key, value);
 			writes++;
 		}
@@ -279,6 +387,10 @@ public class ForestryTrackerPluginProfileTest
 		@Override
 		public void remove(String profile, String key)
 		{
+			if (failLegacyRemove && LEGACY_BARK_KEY.equals(key))
+			{
+				throw new IllegalStateException("Fixture legacy cleanup was interrupted");
+			}
 			snapshots.get(profile).remove(key);
 			writes++;
 		}
