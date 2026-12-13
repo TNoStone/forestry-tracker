@@ -672,7 +672,7 @@ public class ForestryTrackerPlugin extends Plugin
 		refreshPanel();
 	}
 
-	private void loadPersisted(String profile)
+	private LifetimeStats loadLifetime(String profile)
 	{
 		LifetimeStats loaded = null;
 		String lifetimeJson = profileStore.read(profile, LIFETIME_KEY);
@@ -687,19 +687,52 @@ public class ForestryTrackerPlugin extends Plugin
 				log.warn("Discarding unreadable lifetime stats", e);
 			}
 		}
-		if (loaded == null)
+		if (loaded != null)
 		{
-			loaded = new LifetimeStats();
-			// Migrate the 1.0.0 bark-only total.
-			Integer legacy = profileStore.readInt(profile, LEGACY_LIFETIME_BARK_KEY);
-			if (legacy != null && legacy > 0)
+			// A saved snapshot, including zero after a reset, takes precedence over legacy bark.
+			if (profileStore.read(profile, LEGACY_LIFETIME_BARK_KEY) != null)
 			{
-				loaded.addBark(legacy, null, null);
-				profileStore.remove(profile, LEGACY_LIFETIME_BARK_KEY);
-				markDirty();
+				removeLegacyBark(profile);
 			}
+			return loaded;
 		}
-		lifetime = loaded.normalize();
+
+		loaded = new LifetimeStats();
+		Integer legacy = profileStore.readInt(profile, LEGACY_LIFETIME_BARK_KEY);
+		if (legacy != null && legacy > 0)
+		{
+			loaded.addBark(legacy, null, null);
+			try
+			{
+				profileStore.write(profile, LIFETIME_KEY, gson.toJson(loaded));
+				flushWanted = true;
+			}
+			catch (RuntimeException e)
+			{
+				log.warn("Could not save migrated lifetime bark", e);
+				return loaded;
+			}
+			removeLegacyBark(profile);
+		}
+		return loaded;
+	}
+
+	private void removeLegacyBark(String profile)
+	{
+		try
+		{
+			profileStore.remove(profile, LEGACY_LIFETIME_BARK_KEY);
+			flushWanted = true;
+		}
+		catch (RuntimeException e)
+		{
+			log.warn("Could not remove legacy lifetime bark", e);
+		}
+	}
+
+	private void loadPersisted(String profile)
+	{
+		lifetime = loadLifetime(profile).normalize();
 
 		ForestrySession restored = null;
 		String sessionJson = profileStore.read(profile, SESSION_KEY);
